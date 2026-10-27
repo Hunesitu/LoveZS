@@ -1,8 +1,32 @@
+"""
+图片派生图（缩略图 / 压缩图）生成
+
+浏览器普遍不支持 HEIC/HEIF（iPhone 默认格式），所以上传后统一转成 WebP：
+- thumbnails/<base>.webp  480x480，用于列表
+- compressed/<base>.webp  1600x1200，用于详情页大图
+
+pillow-heif 让 Pillow 能直接打开 HEIC；没装时其它格式照常工作。
+"""
+
 import os
 from dataclasses import dataclass
 
 from django.conf import settings
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+try:  # pragma: no cover - 依赖是否安装由环境决定
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    HEIF_SUPPORTED = True
+except ImportError:  # pragma: no cover
+    HEIF_SUPPORTED = False
+
+# HEIC 常见的几种后缀
+HEIF_EXTENSIONS = ('.heic', '.heif', '.hif')
+
+# 单张图片转码时的像素上限，避免超大图把内存吃满
+MAX_PIXELS = 80_000_000
 
 
 @dataclass(frozen=True)
@@ -30,7 +54,15 @@ def _save_webp(image: Image.Image, path: str, max_size: tuple[int, int], quality
     output.save(path, 'WEBP', quality=quality, method=6)
 
 
+def is_heif(filename: str) -> bool:
+    return filename.lower().endswith(HEIF_EXTENSIONS)
+
+
 def generate_image_derivatives(filename: str) -> MediaDerivatives | None:
+    """为一张已保存到 MEDIA_ROOT 的图片生成 webp 派生图。
+
+    打不开（包括没装 pillow-heif 时的 HEIC）返回 None，调用方据此回退到原图。
+    """
     original_path = os.path.join(settings.MEDIA_ROOT, filename)
     if not os.path.exists(original_path):
         return None
@@ -48,10 +80,12 @@ def generate_image_derivatives(filename: str) -> MediaDerivatives | None:
 
     try:
         with Image.open(original_path) as source:
+            if source.width * source.height > MAX_PIXELS:
+                return None
             image = _prepare_image(source)
             _save_webp(image, thumbnail_path, (480, 480), 72)
             _save_webp(image, compressed_path, (1600, 1200), 78)
-    except (UnidentifiedImageError, OSError):
+    except (UnidentifiedImageError, OSError, ValueError):
         return None
 
     return MediaDerivatives(

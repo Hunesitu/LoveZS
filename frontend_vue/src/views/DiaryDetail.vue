@@ -20,6 +20,7 @@ import dayjs from 'dayjs'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import { getMediaUrl, isVideo } from '@/utils/media'
+import MediaImage from '@/components/MediaImage.vue'
 import diaryService, { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
 import { api } from '@/api/client'
 import { MOOD_EMOJIS, type Diary, type DiaryComment, type Photo } from '@/types'
@@ -318,13 +319,12 @@ onUnmounted(() => {
               muted
               preload="metadata"
             />
-            <img
+            <MediaImage
               v-else
               :src="getMediaUrl(photo, 'thumbnail')"
               :alt="photo.original_name"
+              fallback-text="图片暂时无法显示"
               class="photo-image"
-              loading="lazy"
-              decoding="async"
             />
             <span v-if="isVideo(photo)" class="video-badge">▶</span>
           </button>
@@ -443,7 +443,13 @@ onUnmounted(() => {
 
         <div class="preview-image-wrapper" :style="{ transform: `scale(${scale})` }">
           <video v-if="isVideo(previewPhoto)" :src="getMediaUrl(previewPhoto, 'original')" class="preview-image" controls autoplay />
-          <img v-else :src="getMediaUrl(previewPhoto, 'original')" :alt="previewPhoto.original_name" class="preview-image" />
+          <MediaImage
+            v-else
+            :src="getMediaUrl(previewPhoto, 'original')"
+            :alt="previewPhoto.original_name"
+            fallback-text="这张图片暂时无法显示"
+            class="preview-image"
+          />
         </div>
 
         <button v-if="previewIndex < photoCount - 1" class="preview-nav preview-nav--next" type="button" aria-label="下一张" @click.stop="nextPhoto">

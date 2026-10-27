@@ -226,6 +226,13 @@ class Photo(models.Model):
         webp_path = Path(settings.MEDIA_ROOT) / 'thumbnails' / webp_filename
         if webp_path.exists():
             return f"{settings.MEDIA_URL}thumbnails/{webp_filename}"
+        legacy_path = Path(settings.MEDIA_ROOT) / 'thumbnails' / self.filename
+        if legacy_path.exists():
+            return f"{settings.MEDIA_URL}thumbnails/{self.filename}"
+        # HEIC/HEIF 浏览器无法直接解码，没有 webp 派生图时宁可返回空，
+        # 让前端走占位图，也不要给一个必然加载失败的地址。
+        if self.filename.lower().endswith(('.heic', '.heif', '.hif')):
+            return ''
         return f"{settings.MEDIA_URL}thumbnails/{self.filename}"
 
     @property

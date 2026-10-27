@@ -1,4 +1,4 @@
-﻿"""
+"""
 LoveZs API Views
 使用 Django REST Framework ViewSets
 
@@ -28,7 +28,7 @@ from rest_framework.response import Response
 
 from django.db.models import Q
 
-from .media_derivatives import generate_image_derivatives
+from .media_derivatives import generate_image_derivatives, is_heif
 from .models import Album, Photo, Diary, DiaryPhoto, DiaryTag, DiaryFavorite, Countdown, DiaryComment, Notification
 from .permissions import IsOwnerOrReadOnly, IsAdminOrReadOnly
 from .serializers import (
@@ -497,9 +497,20 @@ class PhotoViewSet(viewsets.ModelViewSet):
                     target_file.write(chunk)
 
             compressed_url = ''
+            thumbnail_url = ''
             if is_image:
                 derivatives = generate_image_derivatives(filename)
-                compressed_url = derivatives.compressed_url if derivatives else ''
+                if derivatives:
+                    compressed_url = derivatives.compressed_url
+                    thumbnail_url = derivatives.thumbnail_url
+                elif is_heif(filename):
+                    # HEIC 没转码成功（多因缺少 pillow-heif），浏览器无法直接显示，
+                    # 与其存一个打不开的文件，不如直接拒绝并说清楚原因。
+                    os.remove(original_path)
+                    return error_response(
+                        'HEIC 图片转换失败，请改用 JPG/PNG，或联系管理员检查 pillow-heif 是否已安装',
+                        status.HTTP_400_BAD_REQUEST,
+                    )
 
             photo_data = {
                 'filename': filename,

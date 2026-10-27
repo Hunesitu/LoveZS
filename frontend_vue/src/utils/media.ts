@@ -58,6 +58,11 @@ interface MediaLike {
   mimetype?: string
 }
 
+const HEIF_PATTERN = /\.(heic|heif|hif)$/i
+
+/** 浏览器无法解码 HEIC/HEIF，这类地址不能直接放进 <img> */
+export const isUndecodableImageUrl = (url: string) => HEIF_PATTERN.test(url.split('?')[0] ?? '')
+
 export const getMediaUrl = (media?: MediaLike | null, variant: MediaVariant = 'display') => {
   if (!media) {
     return ''
@@ -67,13 +72,20 @@ export const getMediaUrl = (media?: MediaLike | null, variant: MediaVariant = 'd
     return resolveMediaUrl(media.url || '')
   }
 
-  if (variant === 'thumbnail') {
-    return resolveMediaUrl(media.thumbnail_url || media.compressed_url || media.url || '')
-  }
+  const candidates =
+    variant === 'thumbnail'
+      ? [media.thumbnail_url, media.compressed_url, media.url]
+      : variant === 'original'
+        ? [media.url, media.compressed_url, media.thumbnail_url]
+        : [media.compressed_url, media.thumbnail_url, media.url]
 
-  if (variant === 'original') {
-    return resolveMediaUrl(media.url || media.compressed_url || media.thumbnail_url || '')
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    const resolved = resolveMediaUrl(candidate)
+    // 跳过浏览器解不了的 HEIC 原图，继续找下一张能显示的派生图
+    if (resolved && !isUndecodableImageUrl(resolved)) {
+      return resolved
+    }
   }
-
-  return resolveMediaUrl(media.compressed_url || media.thumbnail_url || media.url || '')
+  return ''
 }
