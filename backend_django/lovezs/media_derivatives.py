@@ -28,6 +28,14 @@ HEIF_EXTENSIONS = ('.heic', '.heif', '.hif')
 # 单张图片转码时的像素上限，避免超大图把内存吃满
 MAX_PIXELS = 80_000_000
 
+# 派生图规格
+# - 缩略图：列表/网格里用，控制在几百 KB 以内
+# - 详情图：详情页大图与预览用，尽量接近原图，不做明显降采样
+THUMBNAIL_SIZE = (960, 960)
+THUMBNAIL_QUALITY = 82
+DETAIL_MAX_SIZE = (3840, 3840)
+DETAIL_QUALITY = 90
+
 
 @dataclass(frozen=True)
 class MediaDerivatives:
@@ -83,8 +91,8 @@ def generate_image_derivatives(filename: str) -> MediaDerivatives | None:
             if source.width * source.height > MAX_PIXELS:
                 return None
             image = _prepare_image(source)
-            _save_webp(image, thumbnail_path, (480, 480), 72)
-            _save_webp(image, compressed_path, (1600, 1200), 78)
+            _save_webp(image, thumbnail_path, THUMBNAIL_SIZE, THUMBNAIL_QUALITY)
+            _save_webp(image, compressed_path, DETAIL_MAX_SIZE, DETAIL_QUALITY)
     except (UnidentifiedImageError, OSError, ValueError):
         return None
 

@@ -77,7 +77,8 @@ export const getMediaUrl = (media?: MediaLike | null, variant: MediaVariant = 'd
       ? [media.thumbnail_url, media.compressed_url, media.url]
       : variant === 'original'
         ? [media.url, media.compressed_url, media.thumbnail_url]
-        : [media.compressed_url, media.thumbnail_url, media.url]
+        : // display：首页大图等场景，用高质量转码图，避免直接拉原图
+          [media.compressed_url, media.url, media.thumbnail_url]
 
   for (const candidate of candidates) {
     if (!candidate) continue
