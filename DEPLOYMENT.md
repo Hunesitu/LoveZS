@@ -1,192 +1,69 @@
-# LoveZs 生产部署指南（阿里云轻量应用服务器）
+# LoveZs 生产部署
 
-> 适用场景：阿里云轻量服务器（中国大陆节点）、Docker Compose、PostgreSQL。
+当前生产架构为 Spring Boot + Vue + PostgreSQL 15 + Nginx，编排入口是 `docker-compose.spring.yml`。以下为运维参考，不应在未备份或未确认更新范围时直接执行部署。
 
-## 0. 前置说明（大陆节点）
+## 配置与数据
 
-- 中国大陆节点使用域名对外提供网站，必须完成 ICP 备案。
-- 备案完成前，可先使用公网 IP 进行上线验证（HTTP）。
-- 备案完成后再切换域名并启用 HTTPS。
+- 根目录 `.env`：Compose 变量，如 `DB_NAME`、`DB_USER`、`DB_PASSWORD`、`VITE_API_URL`。
+- `backend_spring/.env.prod`：后端数据库、JWT、CORS 等配置。
+- `deploy/nginx/ssl/`：证书与私钥，名称对应 Nginx 配置。
+- `data/postgres/`：PostgreSQL 数据。
+- `data/media/`：原图、缩略图及压缩图。
+- `frontend_dist`：Compose 命名卷，提供 Nginx 使用的前端构建产物。
 
----
+仅在新环境且文件不存在时从 `.env.prod.example`、`backend_spring/.env.example` 创建真实配置。两份配置中的数据库变量必须一致；既有环境必须保留 JWT 签名密钥和数据库凭据。配置文件应限制为管理员可读写，且不提交到 Git。
 
-## 1. 服务器准备
+Spring 使用 `ddl-auto=none`，不会初始化空库或自动执行数据库迁移。新环境须先导入可信数据库备份或完整 schema；保留现有数据库和媒体目录，不要删除数据卷。密码编码器继续读取既有 PBKDF2 哈希，无须重置用户密码。
 
-在服务器（推荐 Ubuntu 22.04）执行：
+## 构建
 
-```bash
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl gnupg lsb-release
-
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-
-sudo apt-get update
-sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-
-sudo usermod -aG docker $USER
-```
-
-重新登录后，验证：
+生产机内存有限，默认使用 `backend_spring/Dockerfile.prebuilt`。在有 JDK 17+ 和 Maven 的构建机执行：
 
 ```bash
-docker --version
-docker compose version
+cd backend_spring
+mvn -B clean package
 ```
 
-阿里云控制台安全组放通：`22`、`80`（备案后再放通 `443`）。
+将 `target/lovezs-api-1.0.0.jar` 上传到生产服务器相同目录。jar 不进入 Git。
 
----
-
-## 2. 项目文件准备
-
-将项目上传到服务器（示例目录）：
+前端预先验证：
 
 ```bash
-sudo mkdir -p /opt/lovezs
-sudo chown -R $USER:$USER /opt/lovezs
-cd /opt/lovezs
+cd frontend_vue
+npm ci
+npm run build
 ```
 
-目录中应包含：
+## 更新
 
-- `docker-compose.prod.yml`
-- `backend_django/Dockerfile`
-- `frontend_vue/Dockerfile`
-- `deploy/nginx/conf.d/lovezs.http.conf`
-- `backend_django/.env.prod.example`
-- `.env.prod.example`
-
-创建生产环境变量文件：
+在服务器项目根目录执行配置校验（不会启动或重启容器）：
 
 ```bash
-cp .env.prod.example .env.prod
-cp backend_django/.env.prod.example backend_django/.env.prod
+docker compose -f docker-compose.spring.yml config --quiet
 ```
 
-编辑 `.env.prod`：
-
-- `DB_NAME`
-- `DB_USER`
-- `DB_PASSWORD`
-- `VITE_API_URL=/api`
-
-编辑 `backend_django/.env.prod`：
-
-- `DJANGO_SECRET_KEY`
-- `JWT_SECRET_KEY`
-- `DJANGO_ALLOWED_HOSTS`（先填公网 IP）
-- `CORS_ALLOWED_ORIGINS`（先填 `http://公网IP`）
-- `DB_*` 与 `.env.prod` 一致
-- `ENABLE_HTTPS_SECURITY=False`（IP 阶段）
-
----
-
-## 3. 首次上线（IP 阶段）
+完成数据库、媒体、配置和当前镜像备份后，按批准的更新范围重建：
 
 ```bash
-cd /opt/lovezs
-docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.spring.yml build backend frontend-build
+docker compose -f docker-compose.spring.yml up -d --no-build
 ```
 
-查看状态：
+若 Compose 顶层变量保存在根目录 `.env.prod` 而非 `.env`，以上各条命令均需加入 `--env-file .env.prod`。这与后端服务的 `env_file` 是两个不同配置来源。
+
+构建机资源充足时，可通过 `SPRING_DOCKERFILE=Dockerfile` 选择多阶段源码构建；不要在小内存生产机上运行 Maven 构建。
+
+## 检查
 
 ```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml ps
-docker compose --env-file .env.prod -f docker-compose.prod.yml logs -f backend
-docker compose --env-file .env.prod -f docker-compose.prod.yml logs -f nginx
+docker compose -f docker-compose.spring.yml ps
+docker compose -f docker-compose.spring.yml logs --tail=100 backend
 ```
 
-验证：
+验证首页、`/api/health/`、登录、日记、上传和既有媒体。Nginx 监听 80/443，将 `/api/` 转发到 `backend:8000`；数据库不对公网映射端口。
 
-- `http://公网IP/`
-- `http://公网IP/api/health/`
+## 回滚与历史
 
----
+旧 Django 源码和旧生产 Compose 已从当前版本删除，不再是可直接切换的部署选项。回滚应使用事先保留并验证过的 Spring 镜像、前端产物和配置。历史 Django 代码仍在 Git 历史中，但恢复旧栈属于独立操作，不能仅更换 Compose 文件名。
 
-## 4. 备案与域名切换
-
-1. 在阿里云完成 ICP 备案。
-2. 备案通过后，域名 A 记录指向服务器公网 IP。
-3. 将 `backend_django/.env.prod` 更新为：
-   - `DJANGO_ALLOWED_HOSTS=你的域名,公网IP`
-   - `CORS_ALLOWED_ORIGINS=https://你的域名`
-   - `ENABLE_HTTPS_SECURITY=True`
-
----
-
-## 5. 启用 HTTPS
-
-### 5.1 申请证书（示例：certbot）
-
-```bash
-sudo apt-get install -y certbot
-sudo certbot certonly --standalone -d your-domain.com
-```
-
-### 5.2 生成 HTTPS Nginx 配置
-
-在本地仓库执行（PowerShell）：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File "deploy/scripts/switch-to-https.ps1" -Domain "your-domain.com"
-```
-
-生成文件：`deploy/nginx/conf.d/lovezs.https.conf`
-
-### 5.3 切换 compose 的 nginx 配置挂载
-
-将 `docker-compose.prod.yml` 中 nginx 配置挂载：
-
-- 从：`lovezs.http.conf`
-- 改为：`lovezs.https.conf`
-
-并增加端口映射：
-
-- `80:80`
-- `443:443`
-
-同时挂载证书目录（只读）：
-
-- `/etc/letsencrypt:/etc/letsencrypt:ro`
-
-重启：
-
-```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
-```
-
----
-
-## 6. 常用运维命令
-
-重启：
-
-```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml restart
-```
-
-更新后重建：
-
-```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
-```
-
-停止：
-
-```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml down
-```
-
----
-
-## 7. 上线验收清单
-
-- [ ] 首页可访问：`/`
-- [ ] 健康检查可访问：`/api/health/`
-- [ ] 可新建日记
-- [ ] 可上传并查看图片
-- [ ] 重启后数据仍在（PostgreSQL 与 media 持久化）
-- [ ] 日志可读且无连续错误
-- [ ] （域名阶段）HTTPS 证书有效、HTTP 自动跳转 HTTPS
-
+本次源码清理只移动生产配置路径、删除旧后端并同步源码，不修改数据库、媒体和运行中的容器。

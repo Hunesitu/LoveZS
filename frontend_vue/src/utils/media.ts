@@ -72,13 +72,18 @@ export const getMediaUrl = (media?: MediaLike | null, variant: MediaVariant = 'd
     return resolveMediaUrl(media.url || '')
   }
 
+  // 派生图（compressed / thumbnail）由后端一并生成：compressed 缺失时 thumbnail 必然也不存在，
+  // 但后端仍会返回一个不存在的 thumbnails 猜测路径，直接选用会 404 白图。
+  // 故 compressed 为空时跳过 thumbnail，回退到真实存在的原图。
+  const thumbUsable = !!media.compressed_url
+
   const candidates =
     variant === 'thumbnail'
-      ? [media.thumbnail_url, media.compressed_url, media.url]
+      ? [thumbUsable ? media.thumbnail_url : undefined, media.compressed_url, media.url]
       : variant === 'original'
-        ? [media.url, media.compressed_url, media.thumbnail_url]
+        ? [media.url, media.compressed_url, thumbUsable ? media.thumbnail_url : undefined]
         : // display：首页大图等场景，用高质量转码图，避免直接拉原图
-          [media.compressed_url, media.url, media.thumbnail_url]
+          [media.compressed_url, media.url, thumbUsable ? media.thumbnail_url : undefined]
 
   for (const candidate of candidates) {
     if (!candidate) continue

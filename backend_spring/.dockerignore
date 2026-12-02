@@ -1,0 +1,10 @@
+# Keep the pre-built fat jar for Dockerfile.prebuilt, skip every other build
+# artifact (classes/, surefire reports, .original, ...).
+target/*
+!target/lovezs-api-1.0.0.jar
+.env.prod
+.env
+*.log
+.git/
+.idea/
+*.iml

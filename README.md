@@ -1,295 +1,53 @@
-# LoveZs - Django + Vue 版本
+# LoveZs
 
-情侣关系管理系统，采用 Django + DRF + PostgreSQL + Vue 3 技术栈。
+情侣日记与回忆网站，当前采用 Spring Boot + PostgreSQL + Vue 3。
 
-## 📋 项目概述
+## 功能
 
-**LoveZs** 是一个帮助情侣记录美好时光的Web应用，功能包括：
-- 📝 日记管理（支持Markdown、标签、心情）
-- 📸 相册管理（照片上传、分类、EXIF信息）
-- 📅 重要日提醒（纪念日、生日、事件倒计时）
-- 💾 数据备份导出
+- 日记、Markdown、标签、心情、评论、收藏与置顶
+- 照片上传、爱心照片墙及媒体预览
+- 重要日、纪念日与恋爱天数
+- 数字炸弹游戏、通知、用户设置和备份导出
 
-## 🛠️ 技术栈
+## 技术栈与目录
 
-### 后端
-- **框架**: Django 5.2 + Django REST Framework 3.16
-- **数据库**: PostgreSQL 15
-- **认证**: JWT (djangorestframework-simplejwt)
-- **图片处理**: Pillow
-- **API文档**: DRF 自带 browsable API
+| 部分 | 技术 | 目录 |
+|---|---|---|
+| 后端 | Java 17、Spring Boot 3.3.5、Spring Security、JPA、Maven | `backend_spring/` |
+| 前端 | Vue 3、TypeScript、Vite 7、Pinia、Tailwind CSS 4 | `frontend_vue/` |
+| 数据库 | PostgreSQL 15 | Docker 持久化目录 `data/postgres/` |
+| 部署 | Docker Compose、Nginx、HTTPS | `docker-compose.spring.yml`、`deploy/` |
+| 媒体 | 原图及派生图 | `data/media/`（不提交到 Git） |
 
-### 前端
-- **框架**: Vue 3.5 + TypeScript
-- **构建工具**: Vite 6
-- **路由**: Vue Router 4
-- **状态管理**: Pinia
-- **样式**: Tailwind CSS 3.4
-- **图标**: Lucide Vue Next
-- **Markdown编辑器**: md-editor-v3
+旧 Django 后端及其生产 Compose 文件已移除。保留现有 PostgreSQL 表结构、用户密码格式、JWT 和 API 契约兼容逻辑，不需要重置账号或迁移线上数据。
 
-### 开发工具
-- **容器化**: Docker & Docker Compose
-- **API客户端**: Axios
-- **日期处理**: Day.js
+## 开发与验证
 
-## 📁 项目结构
-
-```
-LoveZs_New/
-├── backend_django/          # Django 后端
-│   ├── config/             # 项目配置
-│   │   ├── settings/       # 环境配置文件
-│   │   │   ├── base.py     # 基础配置
-│   │   │   ├── development.py
-│   │   │   └── production.py
-│   │   ├── urls.py         # 根路由
-│   │   └── wsgi.py         # WSGI入口
-│   ├── lovezs/             # 主应用
-│   │   ├── models.py       # 数据模型
-│   │   ├── serializers.py  # DRF序列化器
-│   │   ├── views.py        # API视图
-│   │   ├── urls.py         # 应用路由
-│   │   └── admin.py        # Django Admin配置
-│   ├── media/uploads/       # 用户上传文件
-│   ├── requirements.txt     # Python依赖
-│   └── manage.py           # Django管理脚本
-│
-├── frontend_vue/           # Vue 前端
-│   ├── src/
-│   │   ├── api/           # API服务层
-│   │   ├── components/    # 共享组件
-│   │   ├── views/         # 页面组件
-│   │   ├── stores/        # Pinia状态管理
-│   │   ├── router/        # 路由配置
-│   │   ├── composables/   # 组合式函数
-│   │   ├── types/         # TypeScript类型
-│   │   └── assets/        # 静态资源
-│   ├── tailwind.config.js
-│   ├── vite.config.ts
-│   └── package.json
-│
-├── docker-compose.dev.yml  # 开发环境Docker配置
-├── .env                   # 环境变量
-└── README.md
-```
-
-## 🚀 快速开始
-
-### 前置要求
-
-- Python 3.10+
-- Node.js 18+
-- PostgreSQL 15+（或使用Docker）
-- Git
-
-### 1. 克隆项目
+需要 JDK 17+、Maven 3.9+、Node.js 22.12+ 和 Docker Compose。初始化配置与数据库准备见 `QUICKSTART.md`。
 
 ```bash
-git clone <repository-url>
-cd LoveZs_New
+cd backend_spring
+mvn -B test
+mvn -B package
 ```
-
-### 2. 配置环境变量
-
-```bash
-cp .env.example .env
-# 编辑 .env 文件，配置数据库等信息
-```
-
-### 3. 启动数据库（使用Docker）
-
-```bash
-docker compose -f docker-compose.dev.yml up -d
-```
-
-或使用本地PostgreSQL：
-
-```bash
-# 创建数据库
-createdb lovezs_dev
-```
-
-### 4. 后端设置
-
-```bash
-cd backend_django
-
-# 安装依赖
-pip install -r requirements.txt
-
-# 运行迁移
-python manage.py migrate
-
-# 创建超级用户（可选，用于Django Admin）
-python manage.py createsuperuser
-
-# 启动开发服务器
-python manage.py runserver
-```
-
-访问 http://localhost:8000/api/ 查看API
-访问 http://localhost:8000/admin/ 管理数据
-
-### 5. 前端设置
 
 ```bash
 cd frontend_vue
-
-# 安装依赖
-npm install
-
-# 启动开发服务器
+npm ci
 npm run dev
-```
-
-访问 http://localhost:5173
-
-## 📚 核心功能文档
-
-### API端点
-
-#### 日记 (Diaries)
-```
-GET    /api/diaries/          # 获取日记列表
-GET    /api/diaries/{id}/     # 获取单篇日记
-POST   /api/diaries/          # 创建日记
-PUT    /api/diaries/{id}/     # 更新日记
-DELETE /api/diaries/{id}/     # 删除日记
-POST   /api/diaries/{id}/photos/  # 关联照片
-GET    /api/diaries/meta/categories/  # 获取分类列表
-GET    /api/diaries/meta/tags/        # 获取标签列表
-```
-
-#### 照片 (Photos)
-```
-GET    /api/photos/           # 获取照片列表
-POST   /api/photos/upload/    # 上传照片
-DELETE /api/photos/{id}/      # 删除照片
-```
-
-#### 相册 (Albums)
-```
-GET    /api/albums/           # 获取相册列表
-POST   /api/albums/           # 创建相册
-PUT    /api/albums/{id}/      # 更新相册
-DELETE /api/albums/{id}/      # 删除相册
-```
-
-#### 重要日 (Countdowns)
-```
-GET    /api/countdowns/       # 获取重要日列表
-GET    /api/countdowns/{id}/  # 获取单个重要日
-POST   /api/countdowns/       # 创建重要日
-PUT    /api/countdowns/{id}/  # 更新重要日
-DELETE /api/countdowns/{id}/  # 删除重要日
-```
-
-#### 备份 (Backup)
-```
-GET    /api/backup/export/    # 导出数据为ZIP
-```
-
-## 🧪 测试
-
-### 后端测试
-
-```bash
-cd backend_django
-
-# 运行所有测试
-python manage.py test
-
-# 运行特定应用测试
-python manage.py test lovezs
-
-# 查看测试覆盖率
-pip install coverage
-coverage run --source='.' manage.py test
-coverage report
-```
-
-### 前端测试
-
-```bash
-cd frontend_vue
-
-# 运行单元测试
-npm run test
-
-# 运行E2E测试
-npm run test:e2e
-```
-
-## 📦 部署
-
-### 生产环境部署
-
-详见 `DEPLOYMENT.md`（待创建）
-
-简要步骤：
-
-1. **构建前端**
-```bash
-cd frontend_vue
 npm run build
 ```
 
-2. **配置生产环境变量**
-```bash
-cp .env.example .env.prod
-# 编辑生产配置
-```
+后端单元测试不需要生产数据库；前端当前没有独立的测试脚本，`npm run build` 包含 TypeScript 检查。
 
-3. **使用Docker Compose部署**
-```bash
-docker compose -f docker-compose.prod.yml up -d
-```
+## 数据库与部署注意事项
 
-## 🔧 开发指南
+- `spring.jpa.hibernate.ddl-auto=none`，不会自动创建、修改或校验数据库表。新环境必须先导入可信的 schema 或数据库备份，不能直接使用空库。
+- 生产环境采用 `backend_spring/.env.prod`；Compose 顶层配置使用根目录 `.env`，或显式指定 `--env-file .env.prod`。
+- 升级时保留现有数据库凭据和 `JWT_SECRET_KEY`。不要用示例文件覆盖已有生产配置。
+- 生产机默认用 `Dockerfile.prebuilt`，先在构建机生成 jar，再上传到 `backend_spring/target/`。完整步骤见 `DEPLOYMENT.md`。
+- 密钥、TLS 证书、数据库、媒体、备份和构建产物均不提交到 Git。
 
-### Django 开发流程
+接口统一位于 `/api/`，使用尾斜杠；健康检查为 `/api/health/`。后端兼容性说明见 `MIGRATION.md`。
 
-1. 修改 Model (`lovezs/models.py`)
-2. 创建迁移 `python manage.py makemigrations`
-3. 查看迁移SQL `python manage.py sqlmigrate lovezs 0001`
-4. 执行迁移 `python manage.py migrate`
-5. 创建/修改 Serializer (`lovezs/serializers.py`)
-6. 创建/修改 ViewSet (`lovezs/views.py`)
-7. 注册路由 (`lovezs/urls.py`)
-8. 测试 API
-
-### Vue 开发流程
-
-1. 创建 Composable (`src/composables/`)
-2. 创建/修改 Vue 组件 (`src/views/` 或 `src/components/`)
-3. 配置路由 (`src/router/index.ts`)
-4. 测试功能
-
-## 🐛 常见问题
-
-### Django
-
-**Q: 如何调试SQL查询？**
-A: 查看 `LOGGING` 配置中的 `django.db.backends` 日志
-
-**Q: 如何处理N+1查询问题？**
-A: 使用 `select_related()` 和 `prefetch_related()`
-
-### Vue 3
-
-**Q: ref 和 reactive 的区别？**
-A: ref 用于基本类型（需要 .value），reactive 用于对象
-
-## 📄 许可证
-
-MIT License
-
-## 👥 贡献
-
-欢迎提交 Issue 和 Pull Request！
-
-## 📞 联系方式
-
-- 项目地址: [GitHub](https://github.com/your-repo/lovezs)
-- 问题反馈: [Issues](https://github.com/your-repo/lovezs/issues)
+项目仓库：https://github.com/Hunesitu/LoveZS

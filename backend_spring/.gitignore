@@ -1,0 +1,15 @@
+# Maven build output (the 49MB executable jar must never be committed)
+target/
+
+# Production secrets — docker-compose.spring.yml reads this at deploy time only
+.env.prod
+.env
+
+# Local runtime artifacts
+*.log
+logs/
+
+# IDE
+.idea/
+*.iml
+.vscode/

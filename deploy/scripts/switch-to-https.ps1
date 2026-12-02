@@ -17,5 +17,5 @@ $content = $content.Replace('{{DOMAIN}}', $Domain)
 Set-Content -Path $targetPath -Value $content -Encoding UTF8
 
 Write-Host "已生成 HTTPS Nginx 配置: $targetPath"
-Write-Host "下一步: 将 docker-compose.prod.yml 中 nginx 的配置挂载改为 lovezs.https.conf 并开放 443 端口。"
+Write-Host "下一步: 上传证书到 deploy/nginx/ssl/，确认 docker-compose.spring.yml 的 nginx 配置并开放 443 端口。"
 

@@ -22,6 +22,7 @@ import { useUserStore } from '@/stores/user'
 import { getMediaUrl, isVideo } from '@/utils/media'
 import MediaImage from '@/components/MediaImage.vue'
 import diaryService, { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
+import { invalidateCache } from '@/api/cache'
 import { api } from '@/api/client'
 import { MOOD_EMOJIS, type Diary, type DiaryComment, type Photo } from '@/types'
 
@@ -153,6 +154,7 @@ const submitComment = async () => {
       content: commentContent.value.trim(),
     })
     comments.value.unshift(response.data.comment)
+    invalidateCache(`diary:detail:${String(userStore.user?.id ?? 'anon')}:${diaryId.value}`)
     commentContent.value = ''
     uiStore.showToast('评论发表成功', 'success')
   } catch (error) {
@@ -174,6 +176,7 @@ const deleteComment = async (commentId: number, parentId?: number | null) => {
     } else {
       comments.value = comments.value.filter(c => c.id !== commentId)
     }
+    invalidateCache(`diary:detail:${String(userStore.user?.id ?? 'anon')}:${diaryId.value}`)
     uiStore.showToast('评论已删除', 'success')
   } catch (error) {
     console.error('Delete comment error:', error)

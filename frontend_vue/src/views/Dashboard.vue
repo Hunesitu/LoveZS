@@ -1,4 +1,9 @@
 <script setup lang="ts">
+/**
+ * 首页 · D「Bento 概览」布局
+ * 设计令牌沿用 src/style.css 的暗夜玫瑰金体系；所有数据来自现有 API，
+ * 不改动后端契约。移动端按 12 列 → 6 列 → 单列重排。
+ */
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowRight, CalendarHeart, Film, Heart, Images, Plus, Sparkles } from 'lucide-vue-next'
@@ -6,803 +11,546 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import { useDiaries } from '@/composables/useDiaries'
 import { useCountdowns } from '@/composables/useCountdowns'
+import { api } from '@/api/client'
+import { getPhotos } from '@/api/photo'
 import { getMediaUrl, isVideo } from '@/utils/media'
-import { findNextMilestone, inclusiveDaysSince, type MilestoneCandidate } from '@/utils/milestones'
-import type { Diary, Photo } from '@/types'
+import { createCenturyMilestone } from '@/utils/milestones'
+import MediaImage from '@/components/MediaImage.vue'
+import PhotoWall from '@/components/PhotoWall.vue'
+import { MOOD_EMOJIS, MOOD_LABELS, type Diary, type Mood, type Photo } from '@/types'
 
 dayjs.locale('zh-cn')
 
-const { diaries, isLoading, loadDiaries, totalCount } = useDiaries()
-const { countdowns, loadCountdowns } = useCountdowns()
-
 const LOVE_ANNIVERSARY = '2023-09-09'
-const loveDays = ref(0)
-const nextMilestone = ref<MilestoneCandidate | null>(null)
 
-interface StoryFrame {
-  id: string
-  diary?: Diary
-  media?: Photo | null
+/** 心情图表色：八色靠明度差 + 直接标签区分，不靠色相硬猜 */
+const MOOD_COLORS: Record<Mood, string> = {
+  happy: '#f5c88f',
+  loved: '#ef6fa9',
+  excited: '#8b68ff',
+  calm: '#8be6bd',
+  grateful: '#be64c9',
+  sad: '#9fc8ff',
+  tired: '#8d849e',
+  angry: '#ff5d6c',
+}
+
+const { diaries, isLoading, loadDiaries, totalCount } = useDiaries()
+const { upcomingCountdowns, pastCountdowns, loadCountdowns } = useCountdowns()
+const photos = ref<Photo[]>([])
+const photoCount = ref(0)
+
+const todayLabel = computed(() => dayjs().format('YYYY年M月D日 · dddd'))
+const loveDays = computed(() => {
+  const start = dayjs(LOVE_ANNIVERSARY).startOf('day')
+  return Math.max(dayjs().startOf('day').diff(start, 'day') + 1, 0)
+})
+
+/** 通往下一个百天里程碑的进度（圆环） */
+const century = computed(() => createCenturyMilestone('恋爱纪念日', LOVE_ANNIVERSARY))
+const ringOffset = computed(() => {
+  const circumference = 2 * Math.PI * 50
+  return circumference * (1 - (century.value?.progress ?? 0) / 100)
+})
+
+/**
+ * 倒计时格：优先展示未来的重要日；不足 3 条时用已过去的重要日补足，
+ * countup 类型显示「已相伴 N 天」，避免线上只有 1–2 条时大片留白。
+ */
+interface CountdownItem {
+  key: string
   title: string
-  caption: string
-  date?: string
+  date: string
+  days: number
+  label: string
+  to: string
 }
-
-const fallbackLines = [
-  '把平凡的一天剪成只属于我们的电影。',
-  '每一次回头，都有一束光落在你身上。',
-  '今晚的星光，替我们保存所有心动。',
-  '慢慢写，慢慢爱，镜头会记得。',
-  '有你的日常，也值得被放在银幕中央。',
-  '下一幕，仍然是我们。',
-]
-
-const getFallbackLine = (index: number) => fallbackLines[index % fallbackLines.length] || '下一幕，仍然是我们。'
-
-const defaultFrame: StoryFrame = {
-  id: 'fallback-default',
-  title: '今晚的回忆放映中',
-  caption: getFallbackLine(0),
-}
-
-const calculateLoveDays = () => {
-  return inclusiveDaysSince(LOVE_ANNIVERSARY)
-}
-
-const getDiaryCover = (diary: Diary) => diary.cover_media || diary.attached_photos?.[0] || null
-
-const diaryFrames = computed<StoryFrame[]>(() =>
-  diaries.value.map((diary, index) => ({
-    id: `diary-${diary.id}`,
-    diary,
-    media: getDiaryCover(diary),
-    title: diary.title || `第 ${index + 1} 幕`,
-    caption: diary.content?.replace(/[#*`_[\]]/g, '').slice(0, 42) || getFallbackLine(index),
-    date: diary.created_at || diary.date,
+const countdownList = computed<CountdownItem[]>(() => {
+  const future: CountdownItem[] = upcomingCountdowns.value.map((item) => ({
+    key: `future-${item.id}`,
+    title: item.title,
+    date: item.target_date,
+    days: Math.abs(item.days),
+    label: '天后',
+    to: '/countdowns',
   }))
+  const past: CountdownItem[] = pastCountdowns.value
+    .slice()
+    .sort((a, b) => Math.abs(b.days) - Math.abs(a.days))
+    .map((item) => ({
+      key: `past-${item.id}`,
+      title: item.title,
+      date: item.target_date,
+      days: Math.abs(item.days),
+      label: '天了',
+      to: '/countdowns',
+    }))
+  return [...future, ...past].slice(0, 3)
+})
+const recentDiaries = computed(() => diaries.value.slice(0, 5))
+
+const heroMedia = computed<Photo | null>(() => {
+  const first = diaries.value[0]
+  const fromDiary = first?.cover_media || first?.attached_photos?.[0] || null
+  if (fromDiary) return fromDiary
+  return photos.value.find((photo) => !!getMediaUrl(photo, 'display')) || null
+})
+const heroSrc = computed(() => getMediaUrl(heroMedia.value, 'display'))
+const heroIsVideo = computed(() => (heroMedia.value ? isVideo(heroMedia.value) : false))
+
+const recentPhotos = computed(() =>
+  [...photos.value]
+    .filter((photo) => !!getMediaUrl(photo, 'thumbnail'))
+    .sort((a, b) => dayjs(b.created_at).valueOf() - dayjs(a.created_at).valueOf())
+    .slice(0, 4)
 )
 
-const storyFrames = computed<StoryFrame[]>(() => {
-  const frames = [...diaryFrames.value]
-  let index = 0
-  while (frames.length < 6) {
-    frames.push({
-      id: `fallback-${index}`,
-      title: `浪漫片段 ${index + 1}`,
-      caption: getFallbackLine(index),
-    })
-    index += 1
+const diaryCover = (diary: Diary): Photo | null =>
+  diary.cover_media || diary.attached_photos?.find((photo) => !isVideo(photo)) || diary.attached_photos?.[0] || null
+
+const thumbOf = (media?: Photo | null) => getMediaUrl(media, 'thumbnail')
+
+/** 心情分布：从已加载日记中统计出现次数最高的四种 */
+const moodStats = computed(() => {
+  const counts = new Map<Mood, number>()
+  diaries.value.forEach((diary) => {
+    if (diary.mood) counts.set(diary.mood, (counts.get(diary.mood) || 0) + 1)
+  })
+  const ranked = Array.from(counts.entries())
+    .map(([mood, count]) => ({ mood, count, label: MOOD_LABELS[mood], emoji: MOOD_EMOJIS[mood], color: MOOD_COLORS[mood] }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 4)
+  const max = Math.max(...ranked.map((item) => item.count), 1)
+  return ranked.map((item) => ({ ...item, percent: Math.round((item.count / max) * 100) }))
+})
+
+const loadPhotos = async () => {
+  try {
+    const result = await getPhotos()
+    photos.value = result.photos || []
+    // 照片分页默认只返回 20 条，单独取 count 显示真实总量
+    const meta = await api.get<{ count?: number }>('/photos/', { params: { page_size: 1 } })
+    photoCount.value = meta.data?.count ?? photos.value.length
+  } catch (error) {
+    console.error('Error loading photos:', error)
   }
-  return frames.slice(0, 6)
-})
-
-const heroFrame = computed<StoryFrame>(() => storyFrames.value[0] || defaultFrame)
-const snippetFrames = computed(() => storyFrames.value.slice(1, 5))
-const recentDiaries = computed(() => diaries.value.slice(0, 3))
-
-const posterStyle = (index: number) => ({
-  '--poster-hue': `${320 + index * 18}deg`,
-  '--poster-delay': `${index * 70}ms`,
-})
+}
 
 onMounted(async () => {
   await Promise.all([
-    loadDiaries({ limit: 8 }),
+    loadDiaries({ limit: 50 }),
     loadCountdowns(),
+    loadPhotos(),
   ])
-  const days = calculateLoveDays()
-  loveDays.value = days
-  nextMilestone.value = findNextMilestone(countdowns.value, {
-    title: '恋爱纪念日',
-    date: LOVE_ANNIVERSARY,
-  })
 })
 </script>
 
 <template>
-  <div class="dashboard-page">
-    <section class="cinema-hero reveal-in" aria-labelledby="welcome-title">
-      <div class="hero-copy">
-        <p class="romance-kicker">LoveZS Private Cinema</p>
-        <h1 class="hero-title" id="welcome-title">
-          把我们的故事，放在今晚最亮的银幕中央
-        </h1>
-        <p class="hero-subtitle">
-          今天是 {{ dayjs().format('YYYY年M月D日') }}。每一张照片、每一篇日记，都在为下一幕温柔预告。
-        </p>
+  <PhotoWall />
+  <div class="pd">
+    <div class="pd-head">
+      <div>
+        <p class="romance-kicker">今日概览</p>
+        <h1>我们的此刻</h1>
+      </div>
+      <span class="dt">{{ todayLabel }}</span>
+    </div>
 
-        <div class="hero-metrics" aria-label="恋爱数据概览">
-          <div class="metric-card love-days">
-            <Heart :size="15" fill="currentColor" />
-            <span class="metric-label">恋爱</span>
-            <strong>{{ loveDays }}</strong>
-            <span>天</span>
-          </div>
-          <div class="metric-card milestone">
-            <CalendarHeart :size="15" />
-            <span class="metric-label">下一座里程碑</span>
-            <strong>{{ nextMilestone?.remaining ?? 0 }}</strong>
-            <span>天后 · {{ nextMilestone ? dayjs(nextMilestone.targetDate).format('M月D日') : '待定' }}</span>
-          </div>
-          <div class="metric-card diary-total">
-            <span class="metric-dot"></span>
+    <div v-if="isLoading && !diaries.length" class="pd-loading glass-card">
+      <div class="spinner"></div>
+      <span>正在整理我们的时光…</span>
+    </div>
+
+    <div v-else class="pd-grid">
+      <!-- 主格：恋爱天数（外层不做链接，避免 a 套 a） -->
+      <section class="pd-cell pd-hero">
+        <div class="bg ph">
+          <img v-if="heroSrc && !heroIsVideo" :src="heroSrc" alt="最近回忆" fetchpriority="high" />
+          <video v-else-if="heroSrc" :src="heroSrc" muted loop playsinline autoplay></video>
+        </div>
+        <div class="ov">
+          <p class="romance-kicker">相恋天数</p>
+          <div class="big">{{ loveDays }}<small> 天</small></div>
+          <p class="s">
+            <span>从 2023年9月9日 起</span>
             <span>日记 {{ totalCount }} 篇</span>
+            <span>照片 {{ photoCount }} 张</span>
+            <span>重要日 {{ countdownList.length }} 个</span>
+          </p>
+          <div class="acts">
+            <RouterLink to="/diaries/new" class="btn-primary"><Plus :size="16" />写日记</RouterLink>
+            <RouterLink to="/diaries" class="btn-secondary">
+              <Images :size="16" />浏览胶片 <ArrowRight :size="14" />
+            </RouterLink>
           </div>
         </div>
+      </section>
 
-        <div class="hero-actions">
-          <RouterLink to="/diaries/new" class="btn-primary">
-            <Plus :size="16" />
-            写下新一幕
+      <!-- 倒计时 -->
+      <section class="pd-cell pd-cd">
+        <h5>倒计时</h5>
+        <div v-if="countdownList.length" class="pd-cdrows">
+          <RouterLink
+            v-for="item in countdownList"
+            :key="item.key"
+            :to="item.to"
+            class="pd-cdrow"
+          >
+            <span class="d">{{ item.title }}<span>{{ dayjs(item.date).format('M月D日') }}</span></span>
+            <span class="n">{{ item.days }}<small>{{ item.label }}</small></span>
           </RouterLink>
-          <RouterLink to="/diaries" class="btn-secondary">
-            <Images :size="16" />
-            浏览胶片
+        </div>
+        <div v-else class="pd-empty">
+          <CalendarHeart :size="22" />
+          <span>还没有重要日，去添加一个吧</span>
+          <RouterLink to="/countdowns" class="view-all">添加重要日 <ArrowRight :size="12" /></RouterLink>
+        </div>
+      </section>
+
+      <!-- 里程碑圆环 -->
+      <section class="pd-cell pd-mile">
+        <h5>里程碑</h5>
+        <div class="pd-ring">
+          <svg width="118" height="118" viewBox="0 0 118 118" aria-hidden="true">
+            <circle cx="59" cy="59" r="50" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="8" />
+            <circle
+              cx="59" cy="59" r="50" fill="none" stroke="url(#pd-ring-gradient)"
+              stroke-width="8" stroke-linecap="round"
+              :stroke-dasharray="2 * Math.PI * 50" :stroke-dashoffset="ringOffset"
+            />
+            <defs>
+              <linearGradient id="pd-ring-gradient" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#8b68ff" />
+                <stop offset=".6" stop-color="#ef6fa9" />
+                <stop offset="1" stop-color="#f5c88f" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <div class="in">
+            <b>{{ Math.round(century?.progress || 0) }}%</b>
+            <span>{{ century ? `通往第 ${century.targetDays} 天` : '下一座里程碑' }}</span>
+          </div>
+        </div>
+        <p v-if="century" class="pd-mile-note">还有 {{ century.remaining }} 天 · {{ dayjs(century.targetDate).format('M月D日') }}</p>
+      </section>
+
+      <!-- 最近照片 -->
+      <section class="pd-cell pd-photos">
+        <h5>最近照片</h5>
+        <div v-if="recentPhotos.length" class="pd-thumbs">
+          <RouterLink v-for="photo in recentPhotos" :key="photo.id" to="/diaries" class="t ph">
+            <MediaImage :src="thumbOf(photo)" :alt="photo.original_name || '最近照片'" />
           </RouterLink>
         </div>
-      </div>
-
-      <div class="poster-stage" aria-label="最近回忆影像">
-        <RouterLink
-          :to="heroFrame.diary ? `/diaries/${heroFrame.diary.id}` : '/diaries/new'"
-          class="main-poster cinematic-frame"
-          :style="posterStyle(0)"
-        >
-          <template v-if="heroFrame.media">
-            <video
-              v-if="isVideo(heroFrame.media)"
-              :src="getMediaUrl(heroFrame.media, 'display')"
-              class="poster-media"
-              muted
-              loop
-              playsinline
-              preload="metadata"
-            />
-            <img
-              v-else
-              :src="getMediaUrl(heroFrame.media, 'display')"
-              :alt="heroFrame.media.original_name || heroFrame.title"
-              class="poster-media"
-              width="1600"
-              height="980"
-              fetchpriority="high"
-              decoding="async"
-            />
-          </template>
-          <div v-else class="poster-fallback">
-            <Film :size="44" />
-          </div>
-          <div class="poster-badge">
-            <span>{{ heroFrame.date ? dayjs(heroFrame.date).format('YYYY年M月D日') : '暂无日记' }}</span>
-          </div>
-          <div class="poster-overlay">
-            <span class="poster-label">Tonight's Feature</span>
-            <h2>{{ heroFrame.title }}</h2>
-            <p>{{ heroFrame.caption }}</p>
-          </div>
-        </RouterLink>
-      </div>
-    </section>
-
-    <section class="snippet-section" aria-labelledby="snippet-title">
-      <div class="section-head compact">
-        <div>
-          <p class="romance-kicker">Romantic Cuts</p>
-          <h2 class="section-title" id="snippet-title">浪漫片段</h2>
+        <div v-else class="pd-empty small">
+          <Sparkles :size="20" />
+          <span>还没有照片</span>
         </div>
-        <p class="section-note">那些没说出口的喜欢，都藏在一帧一帧的光里。</p>
-      </div>
+      </section>
 
-      <div class="snippet-grid">
-        <RouterLink
-          v-for="(frame, index) in snippetFrames"
-          :key="frame.id"
-          :to="frame.diary ? `/diaries/${frame.diary.id}` : '/diaries/new'"
-          class="snippet-card cinematic-card"
-          :style="posterStyle(index + 1)"
-        >
-          <template v-if="frame.media">
-            <video
-              v-if="isVideo(frame.media)"
-              :src="getMediaUrl(frame.media, 'thumbnail')"
-              class="poster-media"
-              muted
-              preload="metadata"
-            />
-            <img
-              v-else
-              :src="getMediaUrl(frame.media, 'thumbnail')"
-              :alt="frame.media.original_name || frame.title"
-              class="poster-media"
-              loading="lazy"
-              decoding="async"
-            />
-          </template>
-          <div v-else class="poster-fallback small">
-            <Sparkles :size="24" />
+      <!-- 心情分布 -->
+      <section class="pd-cell pd-mood">
+        <h5>心情分布</h5>
+        <div v-if="moodStats.length" class="pd-bars">
+          <div v-for="item in moodStats" :key="item.mood" class="pd-bar">
+            <span>{{ item.emoji }} {{ item.label }}</span>
+            <span class="track"><i :style="{ width: item.percent + '%', background: item.color }"></i></span>
+            <span class="v">{{ item.count }}</span>
           </div>
-          <div class="mini-caption">
-            <strong>{{ frame.title }}</strong>
-            <span>{{ frame.date ? dayjs(frame.date).format('M月D日') : '待记录' }}</span>
-          </div>
-        </RouterLink>
-      </div>
-    </section>
-
-    <section class="recent-section">
-      <div class="section-head">
-        <div>
-          <p class="romance-kicker">Recent Scenes</p>
-          <h2 class="section-title">最近日记</h2>
         </div>
-        <RouterLink to="/diaries" class="view-all">
-          查看全部 <ArrowRight :size="14" />
-        </RouterLink>
-      </div>
+        <div v-else class="pd-empty small">
+          <Heart :size="20" />
+          <span>写几篇日记，就能看到心情曲线</span>
+        </div>
+      </section>
 
-      <div v-if="isLoading" class="loading-container glass-card">
-        <div class="spinner"></div>
-      </div>
-
-      <div v-else-if="recentDiaries.length > 0" class="diary-grid">
-        <RouterLink
-          v-for="(diary, index) in recentDiaries"
-          :key="diary.id"
-          :to="`/diaries/${diary.id}`"
-          class="diary-card cinematic-card"
-          :style="posterStyle(index + 3)"
-        >
-          <div class="card-cover">
-            <template v-if="getDiaryCover(diary)">
-              <video
-                v-if="isVideo(getDiaryCover(diary)!)"
-                :src="getMediaUrl(getDiaryCover(diary), 'thumbnail')"
-                class="cover-image"
-                muted
-                preload="metadata"
-              />
-              <img
-                v-else
-                :src="getMediaUrl(getDiaryCover(diary), 'thumbnail')"
-                :alt="getDiaryCover(diary)!.original_name || diary.title"
-                class="cover-image"
-                loading="lazy"
-                decoding="async"
-              />
-            </template>
-            <div v-else class="cover-fallback">
-              <Sparkles :size="30" />
-            </div>
-          </div>
-          <div class="card-body">
-            <h3 class="diary-title">
-              <Heart :size="15" fill="currentColor" />
-              {{ diary.title }}
-            </h3>
-            <p class="diary-line">
-              {{ diary.content?.replace(/[#*`_[\]]/g, '').slice(0, 56) || '这一天，也值得被温柔收藏。' }}
-            </p>
-            <div class="diary-meta">
+      <!-- 最近日记 -->
+      <section class="pd-cell pd-diary">
+        <div class="pd-cell-head">
+          <h5>最近日记</h5>
+          <RouterLink to="/diaries" class="view-all">查看全部 <ArrowRight :size="12" /></RouterLink>
+        </div>
+        <div v-if="recentDiaries.length" class="pd-drows">
+          <RouterLink
+            v-for="diary in recentDiaries"
+            :key="diary.id"
+            :to="`/diaries/${diary.id}`"
+            class="pd-drow"
+          >
+            <span class="t ph">
+              <MediaImage :src="thumbOf(diaryCover(diary))" :alt="diary.title" fallback-text="无封面" />
+            </span>
+            <h6>{{ diary.title }}</h6>
+            <span class="m">
               <span class="tag">{{ diary.category || '生活' }}</span>
-              <span>{{ dayjs(diary.date || diary.created_at).format('M月D日') }}</span>
-            </div>
-          </div>
-        </RouterLink>
-      </div>
+              {{ dayjs(diary.date || diary.created_at).format('M月D日') }}
+            </span>
+          </RouterLink>
+        </div>
+        <div v-else class="pd-empty">
+          <Film :size="22" />
+          <span>还没有日记，先写下第一幕吧</span>
+          <RouterLink to="/diaries/new" class="btn-primary"><Plus :size="14" />写下第一幕</RouterLink>
+        </div>
+      </section>
 
-      <div v-else class="empty-state glass-card">
-        <Sparkles :size="38" />
-        <h3>还没有日记</h3>
-        <p>先写下第一幕，今晚的银幕就会亮起来。</p>
-        <RouterLink to="/diaries/new" class="btn-primary">
-          <Plus :size="16" />
-          写第一篇日记
-        </RouterLink>
-      </div>
-    </section>
+      <!-- 金句 -->
+      <section class="pd-cell pd-quote">
+        <div>
+          <p>「 每一次回头，<br />都有一束光落在你身上。 」</p>
+          <div class="by">—— LOVEZS · 第 {{ loveDays }} 天</div>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.dashboard-page {
-  width: 100%;
+.pd {
+  padding: clamp(1.1rem, 2.4vw, 1.8rem) clamp(1rem, 2.2vw, 1.6rem) 2rem;
 }
-
-.cinema-hero {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: clamp(1.35rem, 2.8vw, 2.6rem);
-  min-height: auto;
-  margin: calc(-1 * clamp(1rem, 2.5vw, 2rem)) calc(-1 * var(--page-px)) 1.5rem;
-  padding: clamp(1.8rem, 4.2vw, 3.6rem) var(--page-px) clamp(1.8rem, 4vw, 3.2rem);
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.cinema-hero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background:
-    linear-gradient(90deg, rgba(5, 5, 11, 0.92), rgba(5, 5, 11, 0.34) 52%, rgba(5, 5, 11, 0.78)),
-    radial-gradient(circle at 72% 18%, rgba(255, 154, 200, 0.24), transparent 26%),
-    radial-gradient(circle at 45% 74%, rgba(245, 200, 143, 0.12), transparent 32%),
-    linear-gradient(135deg, #07060d, #281329 56%, #080712);
-}
-
-.cinema-hero::after {
-  content: '';
-  position: absolute;
-  inset: -5%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(1px 1px at 18% 16%, rgba(255,255,255,.76), transparent 2px),
-    radial-gradient(1px 1px at 48% 10%, rgba(245,200,143,.62), transparent 2px),
-    radial-gradient(1.5px 1.5px at 88% 22%, rgba(255,154,200,.7), transparent 3px),
-    linear-gradient(112deg, transparent 0 50%, rgba(255, 154, 200, 0.18) 61%, transparent 72%);
-  opacity: 0.75;
-  animation: filmDrift 8s ease-in-out infinite alternate;
-}
-
-.hero-copy {
-  display: grid;
-  justify-items: start;
-  width: min(100%, 1280px);
-  max-width: none;
-  margin: 0 auto;
-}
-
-.hero-title {
-  margin: 0;
-  color: var(--ink);
-  font-family: var(--font-serif);
-  font-size: clamp(2.45rem, 4.3vw, 4.9rem);
-  font-weight: 700;
-  line-height: 1.08;
-  text-wrap: balance;
-  text-shadow: 0 18px 60px rgba(255, 154, 200, 0.22);
-}
-
-.hero-subtitle {
-  margin: 1.2rem 0 0;
-  color: var(--ink-soft);
-  font-size: clamp(0.98rem, 1.3vw, 1.08rem);
-  line-height: 1.85;
-  max-width: 760px;
-}
-
-.hero-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  margin-top: 1.25rem;
-}
-
-.metric-card {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.38rem;
-  min-height: 34px;
-  padding: 0.38rem 0.68rem;
-  border: 1px solid rgba(245, 200, 143, 0.14);
-  border-radius: 999px;
-  color: var(--ink-soft);
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.18);
-  backdrop-filter: blur(14px);
-}
-
-.metric-card svg {
-  color: var(--gold);
-  flex: 0 0 auto;
-}
-
-.metric-card strong {
-  color: #fff;
-  font-family: Georgia, var(--font-serif);
-  font-size: 1.12rem;
-  line-height: 1;
-}
-
-.metric-label {
-  color: var(--ink-muted);
-  font-size: 0.76rem;
-  font-weight: 800;
-}
-
-.love-days {
-  border-color: rgba(255, 154, 200, 0.28);
-  color: #fff1f8;
-}
-
-.diary-total {
-  padding-inline: 0.58rem;
-  color: var(--ink-muted);
-  font-size: 0.78rem;
-  font-weight: 800;
-}
-
-.metric-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--rose-bright);
-  box-shadow: 0 0 14px rgba(255, 154, 200, 0.8);
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-top: 1.45rem;
-}
-
-.poster-stage {
-  display: grid;
-  justify-self: center;
-  width: min(100%, 1040px);
-  min-width: 0;
-  perspective: 1200px;
-}
-
-.main-poster,
-.snippet-card {
-  animation: revealIn 620ms ease both;
-  animation-delay: var(--poster-delay);
-}
-
-.main-poster {
-  min-height: clamp(460px, 42vw, 680px);
-  aspect-ratio: 16 / 9.8;
-  transform: none;
-  transition: transform var(--dur-slow) ease, box-shadow var(--dur-slow) ease;
-}
-
-.main-poster:hover {
-  transform: translateY(-4px) scale(1.006);
-  box-shadow: var(--shadow-lg), var(--shadow-glow);
-}
-
-.poster-media,
-.poster-fallback {
-  width: 100%;
-  height: 100%;
-}
-
-.poster-media {
-  position: absolute;
-  inset: 0;
-  object-fit: cover;
-  filter: saturate(0.95) contrast(1.05);
-  transition: transform 700ms ease, filter 700ms ease;
-}
-
-.main-poster:hover .poster-media,
-.snippet-card:hover .poster-media {
-  transform: scale(1.045);
-  filter: saturate(1.08) contrast(1.08);
-}
-
-.poster-fallback {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: rgba(245, 200, 143, 0.85);
-  background:
-    radial-gradient(circle at 42% 24%, hsl(var(--poster-hue) 78% 62% / 0.34), transparent 30%),
-    radial-gradient(circle at 78% 72%, rgba(245, 200, 143, 0.2), transparent 30%),
-    linear-gradient(145deg, #221329, #07070d 72%);
-}
-
-.poster-fallback.small {
-  color: rgba(255, 154, 200, 0.86);
-}
-
-.poster-badge {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  min-height: 30px;
-  padding: 0 0.78rem;
-  border: 1px solid rgba(245, 200, 143, 0.24);
-  border-radius: 999px;
-  color: #fff;
-  background: rgba(7, 7, 13, 0.48);
-  font-size: 0.78rem;
-  font-weight: 900;
-  backdrop-filter: blur(14px);
-}
-
-.poster-overlay {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 2;
-  padding: clamp(1.25rem, 3vw, 2.4rem);
-  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.72) 38%, rgba(0, 0, 0, 0.92));
-}
-
-.poster-label {
-  color: var(--gold);
-  font-size: 0.72rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.poster-overlay h2 {
-  margin: 0.45rem 0 0.45rem;
-  color: #fff;
-  font-family: var(--font-serif);
-  font-size: clamp(1.55rem, 3vw, 2.55rem);
-}
-
-.poster-overlay p {
-  max-width: 540px;
-  margin: 0;
-  color: var(--ink-soft);
-  line-height: 1.65;
-}
-
-.snippet-section,
-.recent-section {
-  padding-bottom: 1.5rem;
-}
-
-.snippet-section {
-  margin-top: 0.35rem;
-}
-
-.section-head {
+.pd-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 1rem;
+  margin-bottom: 1.1rem;
 }
-
-.section-head.compact {
-  align-items: center;
+.pd-head h1 {
+  margin: 0.25rem 0 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.35rem, 2.4vw, 1.9rem);
+  font-weight: 700;
 }
-
-.section-note {
-  max-width: 420px;
-  margin: 0;
+.pd-head .dt {
   color: var(--ink-muted);
-  font-size: 0.86rem;
-  line-height: 1.7;
-}
-
-.snippet-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(0.75rem, 1.4vw, 1.1rem);
-}
-
-.snippet-card {
-  min-height: clamp(138px, 13vw, 188px);
-  transition: transform var(--dur-slow) ease, border-color var(--dur-slow) ease, box-shadow var(--dur-slow) ease;
-}
-
-.snippet-card:hover {
-  transform: translateY(-5px) scale(1.01);
-  border-color: var(--line-strong);
-}
-
-.mini-caption {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 2;
-  display: grid;
-  gap: 0.15rem;
-  padding: 0.8rem;
-  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.78));
-}
-
-.mini-caption strong {
-  overflow: hidden;
-  color: #fff;
-  font-size: 0.9rem;
-  text-overflow: ellipsis;
+  font-size: 0.78rem;
   white-space: nowrap;
 }
-
-.mini-caption span {
-  color: var(--gold);
-  font-size: 0.74rem;
-  font-weight: 800;
+.pd-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 3rem 1rem;
+  color: var(--ink-soft);
 }
 
+/* Bento：桌面 12 列，主格 6×2，其余 3 列拼合 */
+.pd-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: clamp(0.7rem, 1.3vw, 1rem);
+}
+.pd-cell {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  /* 单光源：只保留右上角一处灯晕，渐变不做壁纸 */
+  background:
+    radial-gradient(circle at 85% 10%, rgba(239, 111, 169, 0.12), transparent 42%),
+    linear-gradient(160deg, rgba(28, 18, 38, 0.9), rgba(11, 10, 18, 0.88));
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(18px);
+  transition: border-color var(--dur-base) ease, transform var(--dur-base) ease, box-shadow var(--dur-base) ease;
+}
+.pd-cell:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md), 0 0 26px rgba(255, 154, 200, 0.14);
+}
+.pd-cell h5 {
+  margin: 0 0 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+.pd-cell-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.pd-cell-head h5 { margin-bottom: 0.75rem; }
 .view-all {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.3rem;
+  white-space: nowrap;
   color: var(--gold);
-  font-size: 0.875rem;
-  font-weight: 800;
+  font-size: 0.72rem;
+  font-weight: 600;
+  transition: color var(--dur-base) ease;
 }
+.view-all:hover { color: var(--rose-bright); }
 
-.diary-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(0.85rem, 1.5vw, 1.2rem);
-}
-
-.diary-card {
-  min-height: 310px;
-  animation: revealIn 540ms ease both;
-  animation-delay: var(--poster-delay);
-  transition: transform var(--dur-slow) ease, border-color var(--dur-slow) ease, box-shadow var(--dur-slow) ease;
-}
-
-.diary-card:hover {
-  transform: translateY(-5px);
-}
-
-.card-cover {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-}
-
-.cover-image,
-.cover-fallback {
-  width: 100%;
-  height: 100%;
-}
-
-.cover-image {
-  object-fit: cover;
-  transition: transform 700ms ease;
-}
-
-.diary-card:hover .cover-image {
-  transform: scale(1.05);
-}
-
-.cover-fallback {
-  display: grid;
-  place-items: center;
-  color: rgba(245, 200, 143, 0.8);
-  background:
-    radial-gradient(circle at 48% 32%, hsl(var(--poster-hue) 72% 60% / 0.28), transparent 44%),
-    linear-gradient(135deg, rgba(46, 28, 55, 0.95), rgba(8, 8, 14, 0.98));
-}
-
-.card-body {
-  padding: 1rem;
-}
-
-.diary-title {
+/* 主格 */
+.pd-hero {
+  grid-column: span 6;
+  grid-row: span 2;
+  min-height: 360px;
   display: flex;
+  align-items: flex-end;
+  border-radius: var(--radius-lg);
+  border-color: rgba(245, 200, 143, 0.18);
+}
+.pd-hero:hover { transform: translateY(-2px); }
+.pd-hero .bg { position: absolute; inset: 0; }
+/* 照片恢复全饱和：该降饱和的是界面 chrome，不是回忆 */
+.pd-hero .bg img,
+.pd-hero .bg video { width: 100%; height: 100%; object-fit: cover; }
+.pd-hero .ov {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 1.4rem;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.68) 42%, rgba(0, 0, 0, 0.92));
+}
+/* 亮照片上的字幕式描边：kicker 不靠硬 scrim 也读得清 */
+.pd-hero .romance-kicker {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.7);
+}
+.pd-hero .big {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: clamp(2.4rem, 4vw, 3.6rem);
+  line-height: 1;
+  color: #fff;
+  margin: 0.3rem 0 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.pd-hero .big small { font-size: 0.42em; color: var(--gold); font-family: var(--font-serif); }
+.pd-hero .s {
+  margin: 0 0 1rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+}
+.pd-hero .acts { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.pd-hero .acts .btn-primary,
+.pd-hero .acts .btn-secondary { min-height: 38px; padding: 0.45rem 1rem; font-size: 0.8rem; }
+
+/* 倒计时 */
+.pd-cd { grid-column: span 3; padding: 1rem 1.1rem; }
+.pd-cdrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.48rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.8rem;
+}
+.pd-cdrows .pd-cdrow:first-child { border-top: 0; }
+.pd-cdrow .d { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-cdrow .d span { display: block; color: var(--ink-dim); font-size: 0.68rem; margin-top: 0.1rem; }
+.pd-cdrow .n { font-family: var(--font-display, Georgia, serif); font-size: 1.35rem; color: var(--gold); flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.pd-cdrow .n small { font-size: 0.62rem; color: var(--ink-muted); font-family: var(--font-sans); margin-left: 0.1rem; }
+
+/* 里程碑 */
+.pd-mile { grid-column: span 3; padding: 1rem 1.1rem; display: grid; place-items: center; text-align: center; }
+.pd-mile h5 { grid-column: 1; align-self: start; justify-self: start; }
+.pd-ring { position: relative; width: 118px; height: 118px; }
+.pd-ring svg { transform: rotate(-90deg); }
+.pd-ring .in { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.pd-ring .in b { font-family: var(--font-display, Georgia, serif); font-size: 1.9rem; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
+.pd-ring .in span { font-size: 0.66rem; color: var(--ink-muted); margin-top: 0.2rem; }
+.pd-mile-note { grid-column: 1; margin: 0; color: var(--ink-dim); font-size: 0.72rem; }
+
+/* 最近照片 */
+.pd-photos { grid-column: span 3; padding: 1rem 1.1rem; }
+.pd-thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
+.pd-thumbs .t { aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.08); }
+
+/* 心情 */
+.pd-mood { grid-column: span 3; padding: 1rem 1.1rem; }
+.pd-bars { display: grid; gap: 0.55rem; }
+.pd-bar {
+  display: grid;
+  grid-template-columns: 4.6em minmax(0, 1fr) 1.6em;
   align-items: center;
   gap: 0.5rem;
-  margin: 0 0 0.55rem;
-  color: #fff8fc;
-  font-size: 1rem;
-  font-weight: 800;
-  line-height: 1.3;
-}
-
-.diary-title svg {
-  color: var(--rose-bright);
-}
-
-.diary-line {
-  min-height: 3.2em;
-  margin: 0 0 0.85rem;
+  font-size: 0.74rem;
   color: var(--ink-soft);
-  font-size: 0.86rem;
-  line-height: 1.6;
 }
+.pd-bar .track { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.pd-bar .track i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--violet), var(--rose)); }
+.pd-bar .v { text-align: right; color: var(--ink-muted); }
 
-.diary-meta {
+/* 日记列表 */
+.pd-diary { grid-column: span 7; padding: 1rem 1.15rem; }
+.pd-drow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  color: var(--ink-muted);
-  font-size: 0.78rem;
-  font-weight: 800;
-}
-
-.empty-state {
   gap: 0.8rem;
-  padding: 3rem 1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
-
-.empty-state h3,
-.empty-state p {
+.pd-drows .pd-drow:first-child { border-top: 0; padding-top: 0.15rem; }
+.pd-drow .t { width: 52px; height: 40px; border-radius: var(--radius-sm); overflow: hidden; flex: 0 0 auto; }
+.pd-drow h6 {
   margin: 0;
+  min-width: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #fff;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pd-drow .m {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
 }
 
-.empty-state svg {
-  color: var(--gold);
-}
+/* 金句 */
+.pd-quote { grid-column: span 5; padding: 1.15rem; display: grid; place-items: center; text-align: center; }
+.pd-quote p { margin: 0; font-family: var(--font-serif); color: var(--gold); font-size: 1.02rem; line-height: 1.9; }
+.pd-quote .by { margin-top: 0.5rem; color: var(--ink-dim); font-size: 0.7rem; letter-spacing: 0.18em; }
 
+.pd-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 120px;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+.pd-empty.small { min-height: 100px; }
+.pd-empty svg { color: var(--gold); }
+.pd-empty .btn-primary { min-height: 36px; font-size: 0.78rem; }
+
+/* 平板：12 列收为 6 列，主格与列表独占整行 */
 @media (max-width: 1180px) {
-  .hero-copy {
-    width: min(100%, 860px);
-  }
-
-  .main-poster {
-    min-height: 520px;
-  }
+  .pd-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .pd-hero { grid-column: span 6; min-height: 300px; }
+  .pd-cd, .pd-mile, .pd-photos, .pd-mood { grid-column: span 3; }
+  .pd-diary, .pd-quote { grid-column: span 6; }
 }
 
-@media (max-width: 1024px) {
-  .snippet-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
-  .diary-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 767px) {
-  .cinema-hero {
-    margin: -1rem -1rem 1.25rem;
-    padding: 1.25rem 1rem 1.5rem;
-  }
-
-  .hero-actions {
-    flex-direction: column;
-    width: 100%;
-  }
-
-  .hero-metrics {
-    gap: 0.45rem;
-  }
-
-  .metric-card {
-    max-width: 100%;
-  }
-
-  .main-poster {
-    min-height: clamp(340px, 104vw, 500px);
-    aspect-ratio: 4 / 5;
-  }
-
-  .poster-badge {
-    top: 14px;
-    right: 14px;
-  }
-
-  .snippet-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .snippet-card {
-    min-height: 136px;
-  }
-
-  .section-head,
-  .section-head.compact {
-    align-items: stretch;
-    flex-direction: column;
-  }
-}
-
-@media (max-width: 430px) {
-  .hero-title {
-    font-size: clamp(2rem, 11vw, 2.5rem);
-  }
-
-  .snippet-grid {
-    grid-template-columns: 1fr;
-  }
+/* 手机：单列并按「天数 → 里程碑 → 倒计时 → 日记 → 照片 → 心情 → 金句」重排 */
+@media (max-width: 720px) {
+  .pd-head { align-items: stretch; flex-direction: column; gap: 0.4rem; }
+  .pd-grid { grid-template-columns: minmax(0, 1fr); }
+  .pd-hero { grid-column: 1; min-height: 280px; }
+  .pd-mile { order: 1; }
+  .pd-cd { order: 2; }
+  .pd-diary { order: 3; }
+  .pd-photos { order: 4; }
+  .pd-mood { order: 5; }
+  .pd-quote { order: 6; }
+  .pd-cd, .pd-mile, .pd-photos, .pd-mood, .pd-diary, .pd-quote { grid-column: 1; }
+  .pd-hero .ov { padding: 1.1rem; }
 }
 </style>

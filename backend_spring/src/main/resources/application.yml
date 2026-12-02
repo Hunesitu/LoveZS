@@ -1,0 +1,78 @@
+server:
+  port: ${SERVER_PORT:8000}
+  # Honor X-Forwarded-Proto / X-Forwarded-Host emitted by the existing nginx reverse proxy.
+  forward-headers-strategy: framework
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+  tomcat:
+    max-swallow-size: 100MB
+
+spring:
+  application:
+    name: lovezs-api
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:lovezs}
+    username: ${DB_USER:lovezs}
+    password: ${DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 8
+      minimum-idle: 2
+      connection-timeout: 10000
+  jpa:
+    open-in-view: false
+    # Reuse the existing schema; provision new databases from a schema backup.
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: false
+    show-sql: false
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 100MB
+      max-request-size: 110MB
+  jackson:
+    default-property-inclusion: always
+    time-zone: UTC
+    serialization:
+      write-dates-as-timestamps: false
+      fail-on-empty-beans: false
+    deserialization:
+      fail-on-unknown-properties: false
+
+lovezs:
+  jwt:
+    # Must be byte-for-byte identical to the Django SIMPLE_JWT SIGNING_KEY.
+    secret: ${JWT_SECRET_KEY:change-me-before-starting}
+    access-token-minutes: ${JWT_ACCESS_TOKEN_LIFETIME:60}
+    refresh-token-minutes: ${JWT_REFRESH_TOKEN_LIFETIME:10080}
+  password:
+    pbkdf2-iterations: ${DJANGO_PBKDF2_ITERATIONS:1000000}
+  media:
+    # Bind mount shared with nginx: /root/lovezs/data/media -> /var/www/media
+    root: ${MEDIA_ROOT:./data/media}
+    url-prefix: /media/
+    # Optional external WebP converter, e.g. "cwebp -q 82 {input} -o {output}".
+    # Empty means: keep the original file and reuse Django-generated derivatives.
+    converter-command: ${MEDIA_CONVERTER_COMMAND:}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  compat:
+    # Django's /api/backup/export/ is currently unauthenticated. Default is secure;
+    # set to false only if you must reproduce that exact (unsafe) behaviour.
+    backup-export-requires-auth: ${BACKUP_EXPORT_REQUIRES_AUTH:true}
+    # The Vue client posts {refresh} to /auth/login/ when a token expires.
+    # Django rejects it, but honouring it makes the existing frontend work unchanged.
+    refresh-on-login: ${REFRESH_ON_LOGIN:true}
+  pagination:
+    default-page-size: 20
+    max-page-size: 50

@@ -5,6 +5,7 @@
 
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
+import { clearCache } from '@/api/cache'
 import type { User, TokenResponse } from '@/types'
 
 const TOKEN_KEY = 'lovezs_token'
@@ -37,6 +38,7 @@ export const useUserStore = defineStore('user', () => {
    * 保存认证信息到状态和 localStorage
    */
   const setAuth = (authToken: TokenResponse, authUser: User) => {
+    clearCache()
     token.value = authToken.access
     refreshToken.value = authToken.refresh
     user.value = authUser
@@ -75,6 +77,7 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(REFRESH_TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
+    clearCache()
   }
 
   /**

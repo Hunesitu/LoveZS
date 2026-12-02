@@ -1,5 +1,7 @@
 # LoveZs 项目迁移进度追踪
 
+> 历史记录：以下为早期 Django 开发阶段的进度，不代表当前架构。当前已使用 Spring Boot，开发及部署请以 README.md、QUICKSTART.md 和 DEPLOYMENT.md 为准。
+
 ## 📊 总体进度
 
 **当前阶段**: Phase 5 - 前端基础架构 🔄 **进行中**

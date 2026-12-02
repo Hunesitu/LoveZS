@@ -1,0 +1,35 @@
+# =============================================================================
+# Runtime-only image for hosts that cannot afford an in-container Maven build.
+#
+# The production Aliyun host has 1.6 GiB RAM and no JDK on the host, so running
+# the multi-stage `Dockerfile` (maven:3.9.9-eclipse-temurin-17) there would very
+# likely OOM. Build the fat jar elsewhere, upload it, then use this image.
+#
+#   mvn clean package                       # on a build machine
+#   docker build -f Dockerfile.prebuilt \
+#                -t lovezs/backend-spring:1.0.0 .
+#
+# Select it from the compose file with:
+#   SPRING_DOCKERFILE=Dockerfile.prebuilt docker compose -f docker-compose.spring.yml build backend
+# =============================================================================
+FROM eclipse-temurin:17-jre-jammy
+
+# curl is required by the container HEALTHCHECK (compose also probes /api/health/).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV TZ=Asia/Shanghai \
+    JAVA_OPTS="-Xms128m -Xmx384m -XX:MaxMetaspaceSize=160m -Djava.security.egd=file:/dev/./urandom"
+
+WORKDIR /app
+COPY target/lovezs-api-1.0.0.jar /app/app.jar
+RUN mkdir -p /app/media/uploads /app/logs
+
+# Keep running as root: ./data/media was written by the Django container as root.
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 \
+    CMD curl -fsS http://127.0.0.1:8000/api/health/ > /dev/null || exit 1
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
