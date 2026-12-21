@@ -10,7 +10,7 @@ import { Heart, X } from 'lucide-vue-next'
 import dayjs from 'dayjs'
 import { getAllPhotosCached } from '@/api/photo'
 import { getDiaries } from '@/api/diary'
-import { getMediaUrl, isVideo } from '@/utils/media'
+import { getMediaUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
 import MediaImage from '@/components/MediaImage.vue'
 import type { Photo } from '@/types'
 
@@ -147,6 +147,14 @@ watch(
 )
 
 const thumbOf = (p: Photo) => getMediaUrl(p, 'thumbnail')
+
+/**
+ * 照片墙专用小尺寸缩略图（200px 宽，约 3–10KB/张）。
+ * 爱心格子实际只有约 48–96px，标准 thumbnail（720–960px、均值 ~78KB）太大：
+ * 全墙 148 格原本要下 11MB。小图缺失（如未来新上传的照片）时回退标准 thumbnail。
+ */
+const wallThumbOf = (p: Photo) => getSmallThumbUrl(p) || thumbOf(p)
+
 const displayOf = (p: Photo) => getMediaUrl(p, 'display')
 const shootDate = (p: Photo): string => {
   const name = p.original_name || ''
@@ -178,20 +186,34 @@ watch(active, (val) => {
   }
 })
 
-/** 收集隐藏日记关联的照片 id（含封面），用于从墙上排除 */
+/**
+ * 收集隐藏日记关联的照片 id（含封面），用于从墙上排除。
+ * 原来对 13 个标题逐个 search 串行请求，把照片墙首屏拖到 1.9–4.1s；
+ * 现在复用首页 Dashboard 同一份日记列表缓存（limit=50 即 page_size=50），本地按标题过滤，
+ * 通常零额外请求；若日记超过一页再并行补拉剩余页。
+ */
 const loadHiddenIds = async () => {
   const ids = new Set<number>()
-  for (const title of HIDDEN_DIARY_TITLES) {
-    try {
-      const { diaries } = await getDiaries({ search: title, page_size: 50 })
-      diaries.forEach((d) => {
-        if (d.title !== title) return
-        if (d.cover_media?.id) ids.add(d.cover_media.id)
-        d.attached_photos?.forEach((p) => ids.add(p.id))
-      })
-    } catch (error) {
-      console.error('PhotoWall hidden diary load error:', error)
+  try {
+    const first = await getDiaries({ limit: 50 })
+    const diaries = [...first.diaries]
+    const pages = Math.ceil((first.total || diaries.length) / 50)
+    if (pages > 1) {
+      const rest = await Promise.all(
+        Array.from({ length: pages - 1 }, (_, i) =>
+          getDiaries({ page_size: 50, page: i + 2 }),
+        ),
+      )
+      rest.forEach((r) => diaries.push(...r.diaries))
     }
+    const wanted = new Set(HIDDEN_DIARY_TITLES)
+    diaries.forEach((d) => {
+      if (!wanted.has(d.title)) return
+      if (d.cover_media?.id) ids.add(d.cover_media.id)
+      d.attached_photos?.forEach((p) => ids.add(p.id))
+    })
+  } catch (error) {
+    console.error('PhotoWall hidden diary load error:', error)
   }
   hiddenPhotoIds.value = ids
 }
@@ -318,7 +340,11 @@ onUnmounted(() => {
         :title="shootDate(m.photo)"
         @click="open(m.photo)"
       >
-        <MediaImage :src="thumbOf(m.photo)" :alt="titleOf(m.photo)" />
+        <MediaImage
+          :src="wallThumbOf(m.photo)"
+          :fallback-src="thumbOf(m.photo)"
+          :alt="titleOf(m.photo)"
+        />
       </button>
     </div>
 

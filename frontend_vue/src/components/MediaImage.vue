@@ -7,26 +7,40 @@ interface Props {
   alt?: string
   /** 加载失败时显示的文字，默认「图片暂时无法显示」 */
   fallbackText?: string
+  /** 主 src 加载失败时回退的备用地址（例如小尺寸缩略图缺失时回退到标准缩略图） */
+  fallbackSrc?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
   src: '',
   alt: '',
   fallbackText: '图片暂时无法显示',
+  fallbackSrc: '',
 })
 
 const failed = ref(false)
+const usedFallback = ref(false)
 
 watch(
   () => props.src,
   () => {
     failed.value = false
+    usedFallback.value = false
   },
 )
 
-const showFallback = computed(() => !props.src || failed.value)
+const currentSrc = computed(() => {
+  if (usedFallback.value && props.fallbackSrc) return props.fallbackSrc
+  return props.src
+})
+
+const showFallback = computed(() => !currentSrc.value || failed.value)
 
 const onError = () => {
+  if (props.fallbackSrc && !usedFallback.value && props.fallbackSrc !== props.src) {
+    usedFallback.value = true
+    return
+  }
   failed.value = true
 }
 </script>
@@ -38,7 +52,7 @@ const onError = () => {
   </div>
   <img
     v-else
-    :src="src"
+    :src="currentSrc"
     :alt="alt"
     class="media-img"
     loading="lazy"

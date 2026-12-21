@@ -63,6 +63,20 @@ const HEIF_PATTERN = /\.(heic|heif|hif)$/i
 /** 浏览器无法解码 HEIC/HEIF，这类地址不能直接放进 <img> */
 export const isUndecodableImageUrl = (url: string) => HEIF_PATTERN.test(url.split('?')[0] ?? '')
 
+/**
+ * 小格子专用的小尺寸缩略图（200px 宽，约 3–10KB/张，`/media/thumbs-small/`）。
+ * 爱心格子、最近照片、日记封面等显示尺寸只有 40–110px，标准 thumbnail（720–960px、约 80KB）
+ * 太大（照片墙 148 格要 11MB）。小图缺失时返回空串，调用方应回退到 thumbnail。
+ */
+export const getSmallThumbUrl = (media?: MediaLike | null) => {
+  if (!media || isVideo(media)) return ''
+  const t = media.thumbnail_url || ''
+  if (media.compressed_url && t.startsWith('/media/thumbnails/')) {
+    return resolveMediaUrl(t.replace('/media/thumbnails/', '/media/thumbs-small/'))
+  }
+  return ''
+}
+
 export const getMediaUrl = (media?: MediaLike | null, variant: MediaVariant = 'display') => {
   if (!media) {
     return ''

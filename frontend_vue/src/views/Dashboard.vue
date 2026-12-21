@@ -13,7 +13,7 @@ import { useDiaries } from '@/composables/useDiaries'
 import { useCountdowns } from '@/composables/useCountdowns'
 import { api } from '@/api/client'
 import { getPhotos } from '@/api/photo'
-import { getMediaUrl, isVideo } from '@/utils/media'
+import { getMediaUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
 import { createCenturyMilestone } from '@/utils/milestones'
 import MediaImage from '@/components/MediaImage.vue'
 import PhotoWall from '@/components/PhotoWall.vue'
@@ -109,6 +109,8 @@ const diaryCover = (diary: Diary): Photo | null =>
   diary.cover_media || diary.attached_photos?.find((photo) => !isVideo(photo)) || diary.attached_photos?.[0] || null
 
 const thumbOf = (media?: Photo | null) => getMediaUrl(media, 'thumbnail')
+/** 最近照片（约 100px）与日记封面（52×40）用小尺寸缩略图，缺失时由 MediaImage 回退标准 thumbnail */
+const smallThumbOf = (media?: Photo | null) => getSmallThumbUrl(media) || thumbOf(media)
 
 /** 心情分布：从已加载日记中统计出现次数最高的四种 */
 const moodStats = computed(() => {
@@ -239,7 +241,7 @@ onMounted(async () => {
         <h5>最近照片</h5>
         <div v-if="recentPhotos.length" class="pd-thumbs">
           <RouterLink v-for="photo in recentPhotos" :key="photo.id" to="/diaries" class="t ph">
-            <MediaImage :src="thumbOf(photo)" :alt="photo.original_name || '最近照片'" />
+            <MediaImage :src="smallThumbOf(photo)" :fallback-src="thumbOf(photo)" :alt="photo.original_name || '最近照片'" />
           </RouterLink>
         </div>
         <div v-else class="pd-empty small">
@@ -278,7 +280,7 @@ onMounted(async () => {
             class="pd-drow"
           >
             <span class="t ph">
-              <MediaImage :src="thumbOf(diaryCover(diary))" :alt="diary.title" fallback-text="无封面" />
+              <MediaImage :src="smallThumbOf(diaryCover(diary))" :fallback-src="thumbOf(diaryCover(diary))" :alt="diary.title" fallback-text="无封面" />
             </span>
             <h6>{{ diary.title }}</h6>
             <span class="m">
