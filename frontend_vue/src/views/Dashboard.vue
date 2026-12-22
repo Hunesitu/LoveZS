@@ -4,7 +4,7 @@
  * 设计令牌沿用 src/style.css 的暗夜玫瑰金体系；所有数据来自现有 API，
  * 不改动后端契约。移动端按 12 列 → 6 列 → 单列重排。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowRight, CalendarHeart, Film, Heart, Images, Plus, Sparkles } from 'lucide-vue-next'
 import dayjs from 'dayjs'
@@ -37,6 +37,50 @@ const MOOD_COLORS: Record<Mood, string> = {
 
 const { diaries, isLoading, loadDiaries, totalCount } = useDiaries()
 const { upcomingCountdowns, pastCountdowns, loadCountdowns } = useCountdowns()
+
+/**
+ * 骨架屏最短显示时长：数据来得太快（<300ms）时如果占位一闪而过，观感像故障。
+ * 只有在骨架确实已经画到屏幕上（下一帧才计数）时才补足到 300ms；
+ * 命中缓存、几乎瞬时返回时直接不显示骨架，避免人为拖慢内容出现。
+ */
+const SKELETON_MIN_MS = 300
+const skeletonShown = ref(false)
+const skeletonHold = ref(false)
+let skeletonShownAt = 0
+let skeletonTimer: ReturnType<typeof setTimeout> | null = null
+const showSkeleton = computed(
+  () => (isLoading.value && !diaries.value.length) || skeletonHold.value,
+)
+watch(
+  [isLoading, () => diaries.value.length],
+  ([loading, count]) => {
+    if (loading && count === 0) {
+      skeletonShown.value = true
+      skeletonShownAt = 0
+      // 等骨架真正上屏后再记起点时间
+      requestAnimationFrame(() => {
+        skeletonShownAt = performance.now()
+      })
+      return
+    }
+    if (!loading && skeletonShown.value) {
+      const rest = skeletonShownAt ? SKELETON_MIN_MS - (performance.now() - skeletonShownAt) : 0
+      if (rest > 0) {
+        skeletonHold.value = true
+        skeletonTimer = setTimeout(() => {
+          skeletonHold.value = false
+          skeletonShown.value = false
+        }, rest)
+      } else {
+        skeletonShown.value = false
+      }
+    }
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  if (skeletonTimer) clearTimeout(skeletonTimer)
+})
 const photos = ref<Photo[]>([])
 const photoCount = ref(0)
 
@@ -158,9 +202,46 @@ onMounted(async () => {
       <span class="dt">{{ todayLabel }}</span>
     </div>
 
-    <div v-if="isLoading && !diaries.length" class="pd-loading glass-card">
-      <div class="spinner"></div>
-      <span>正在整理我们的时光…</span>
+    <!-- 加载占位：与真实 Bento 布局同构的骨架屏，避免 spinner 造成的布局跳动 -->
+    <div v-if="showSkeleton" class="pd-skeleton" role="status" aria-live="polite" aria-busy="true">
+      <span class="sr-only">正在整理我们的时光…</span>
+      <div class="pd-cell sk-hero sk-block" aria-hidden="true">
+        <span class="sk-line sk-kicker"></span>
+        <span class="sk-line sk-big"></span>
+        <span class="sk-line sk-meta"></span>
+        <span class="sk-line sk-meta short"></span>
+        <div class="sk-actions">
+          <span class="sk-pill"></span>
+          <span class="sk-pill ghost"></span>
+        </div>
+      </div>
+      <div class="pd-cell sk-cd sk-block" aria-hidden="true">
+        <span class="sk-line sk-title"></span>
+        <span class="sk-line sk-meta"></span>
+        <span class="sk-line sk-meta"></span>
+        <span class="sk-line sk-meta short"></span>
+      </div>
+      <div class="pd-cell sk-mile sk-block" aria-hidden="true">
+        <span class="sk-line sk-title"></span>
+        <span class="sk-ring"></span>
+        <span class="sk-line sk-meta short"></span>
+      </div>
+      <div class="pd-cell sk-photos sk-block" aria-hidden="true">
+        <span class="sk-line sk-title"></span>
+        <div class="sk-thumbs">
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+      <div class="pd-cell sk-diary sk-block" aria-hidden="true">
+        <span class="sk-line sk-title"></span>
+        <div class="sk-row"><span class="sk-avatar"></span><span class="sk-line sk-meta"></span></div>
+        <div class="sk-row"><span class="sk-avatar"></span><span class="sk-line sk-meta"></span></div>
+        <div class="sk-row"><span class="sk-avatar"></span><span class="sk-line sk-meta short"></span></div>
+      </div>
+      <div class="pd-cell sk-quote sk-block" aria-hidden="true">
+        <span class="sk-line sk-meta"></span>
+        <span class="sk-line sk-meta short"></span>
+      </div>
     </div>
 
     <div v-else class="pd-grid">
@@ -338,6 +419,78 @@ onMounted(async () => {
   color: var(--ink-soft);
 }
 
+/* ── 骨架屏：与 Bento 网格同构，加载完由真实内容无缝接替 ── */
+.pd-skeleton {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: clamp(0.7rem, 1.3vw, 1rem);
+}
+.sk-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem 1.1rem;
+  animation: sk-breathe 1.6s var(--ease-in-out, ease-in-out) infinite;
+}
+.sk-hero { grid-column: span 6; grid-row: span 2; min-height: 360px; justify-content: flex-end; padding: 1.4rem; border-radius: var(--radius-lg); }
+.sk-cd, .sk-mile, .sk-photos { grid-column: span 3; min-height: 196px; }
+.sk-diary { grid-column: span 7; min-height: 190px; }
+.sk-quote { grid-column: span 5; min-height: 190px; align-items: center; justify-content: center; }
+.sk-block .sk-line,
+.sk-block .sk-pill,
+.sk-block .sk-ring,
+.sk-block .sk-avatar,
+.sk-block .sk-thumbs span {
+  display: block;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.12) 48%, rgba(255, 255, 255, 0.055) 100%);
+  background-size: 220% 100%;
+  animation: sk-shimmer 1.7s linear infinite;
+}
+.sk-kicker { width: 84px; height: 9px; }
+.sk-title { width: 64px; height: 10px; margin-bottom: 0.2rem; }
+.sk-big { width: 150px; height: 44px; border-radius: 12px; margin: 0.2rem 0 0.45rem; }
+.sk-meta { width: 72%; height: 11px; }
+.sk-meta.short { width: 46%; }
+.sk-actions { display: flex; gap: 0.6rem; margin-top: 0.8rem; }
+.sk-pill { width: 106px; height: 36px; border-radius: var(--radius-sm); }
+.sk-pill.ghost { width: 118px; opacity: 0.55; }
+.sk-ring { width: 112px; height: 112px; border-radius: 50%; align-self: center; margin: 0.2rem 0; }
+.sk-thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
+.sk-thumbs span { aspect-ratio: 1; border-radius: var(--radius-sm); }
+.sk-row { display: flex; align-items: center; gap: 0.8rem; padding: 0.35rem 0; }
+.sk-avatar { width: 52px; height: 40px; border-radius: var(--radius-sm); flex: 0 0 auto; }
+.sk-row .sk-meta { flex: 1; }
+@keyframes sk-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+@keyframes sk-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+@media (max-width: 1180px) {
+  .pd-skeleton { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .sk-hero { grid-column: span 6; }
+  .sk-cd, .sk-mile, .sk-photos { grid-column: span 3; }
+  .sk-diary, .sk-quote { grid-column: span 6; }
+}
+@media (max-width: 720px) {
+  .pd-skeleton { grid-template-columns: minmax(0, 1fr); }
+  .sk-hero, .sk-cd, .sk-mile, .sk-photos, .sk-diary, .sk-quote { grid-column: 1; min-height: 0; }
+  .sk-hero { min-height: 280px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-block,
+  .sk-block .sk-line,
+  .sk-block .sk-pill,
+  .sk-block .sk-ring,
+  .sk-block .sk-avatar,
+  .sk-block .sk-thumbs span {
+    animation: none !important;
+  }
+}
+
 /* Bento：桌面 12 列，主格 6×2，其余 3 列拼合 */
 .pd-grid {
   display: grid;
@@ -361,6 +514,36 @@ onMounted(async () => {
   border-color: var(--line-strong);
   transform: translateY(-2px);
   box-shadow: var(--shadow-md), 0 0 26px rgba(255, 154, 200, 0.14);
+}
+
+/* 滚动入场：卡片进入视口时淡入上浮。
+ * 用原生 CSS 滚动驱动动画（animation-timeline: view()），零 JS、不占主线程；
+ * 不支持该特性的浏览器直接显示静态卡片（动画被 @supports 包裹）。 */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .pd-grid > .pd-cell {
+      /* 不设 fill：动画结束后回到基础样式，避免覆盖 hover 的 transform。
+       * 用 cover 32% 而不是 entry：卡片进入视口前 1/3 段路程里完成淡入上浮，
+       * 等它滑到视线中段时已完全就位，节奏更从容、也更容易被感知。 */
+      animation: pd-rise linear;
+      animation-timeline: view();
+      animation-range: entry 0% cover 32%;
+    }
+    /* 主格已占满首屏，不做入场，避免和照片墙争注意力 */
+    .pd-grid > .pd-hero {
+      animation: none;
+    }
+  }
+}
+@keyframes pd-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 .pd-cell h5 {
   margin: 0 0 0.7rem;

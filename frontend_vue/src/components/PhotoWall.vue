@@ -5,7 +5,7 @@
  * 窗口重新获得焦点 / 页面可见 / 定时静默刷新，上传新照片后自动出现。
  * 设计令牌沿用 src/style.css 的暗夜玫瑰金体系；点击任意照片放大查看故事。
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Heart, X } from 'lucide-vue-next'
 import dayjs from 'dayjs'
 import { getAllPhotosCached } from '@/api/photo'
@@ -167,16 +167,89 @@ const shootDate = (p: Photo): string => {
 const uploadDate = (p: Photo): string => dayjs(p.created_at).format('YYYY-MM-DD')
 const titleOf = (p: Photo): string => (p.description && p.description.trim()) || '我们的瞬间'
 
-const open = (p: Photo) => {
-  active.value = p
-}
-const close = () => {
-  active.value = null
-}
 const onKey = (e: KeyboardEvent) => {
   if (e.key === 'Escape') close()
 }
+
+/* ───────────── 共享元素过渡：点格子 → 大图从格子位置「飞」出来 ─────────────
+ * View Transitions API：给被点的格子与大图里同一张图同一个 view-transition-name，
+ * 浏览器会自动做位置/尺寸 morph。不支持时退化为直接切换，功能不受影响。
+ * 注意：transition name 必须全局唯一，所以同一时刻只给「当前被点的格子 + 大图」命名。 */
+const activeCellIndex = ref(-1)
+const reducedMotion = ref(false)
+/** 灯箱盒子的宽高比（宽/高），打开时取自格子里的缩略图 */
+const lightboxAr = ref(0.75)
+/** 灯箱盒子的最终尺寸：打开瞬间就按宽高比算好，高清图没到之前也不会塌陷 */
+const lightboxBox = ref({ w: 0, h: 0 })
+
+const measureLightboxBox = () => {
+  const ar = lightboxAr.value || 0.75
+  const maxW = Math.min(window.innerWidth * 0.92, 600)
+  const maxH = window.innerHeight * 0.7
+  let w = maxW
+  let h = w / ar
+  if (h > maxH) {
+    h = maxH
+    w = h * ar
+  }
+  lightboxBox.value = { w: Math.round(w), h: Math.round(h) }
+}
+const supportsViewTransition = () =>
+  typeof document !== 'undefined' &&
+  typeof (document as Document & { startViewTransition?: unknown }).startViewTransition === 'function'
+
+const runViewTransition = (update: () => void | Promise<void>, done?: () => void) => {
+  const doc = document as Document & { startViewTransition?: (cb: () => void | Promise<void>) => { finished: Promise<void> } }
+  if (reducedMotion.value || !supportsViewTransition() || !doc.startViewTransition) {
+    update()
+    done?.()
+    return
+  }
+  const transition = doc.startViewTransition(() => update())
+  transition.finished.finally(() => done?.())
+}
+
+const open = async (p: Photo, index: number) => {
+  // 先把共享元素名写到被点的格子上并等 DOM 更新完成，再启动视图过渡，
+  // 这样浏览器截取的「旧快照」里格子已经带有 view-transition-name，才能 morph。
+  activeCellIndex.value = index
+  // 用格子里已经加载好的缩略图拿到宽高比，灯箱盒子在打开瞬间就有正确尺寸
+  // （高清图还在路上时也不会塌成一条线，模糊小图能按正确比例铺满）
+  const cellImg = rootRef.value?.querySelectorAll<HTMLElement>('.pw-cell')[index]?.querySelector('img')
+  lightboxAr.value =
+    cellImg && cellImg.naturalWidth > 0 && cellImg.naturalHeight > 0
+      ? cellImg.naturalWidth / cellImg.naturalHeight
+      : 0.75
+  measureLightboxBox()
+  await nextTick()
+  runViewTransition(async () => {
+    active.value = p
+    await nextTick()
+  })
+}
+const close = () => {
+  runViewTransition(async () => {
+    active.value = null
+    await nextTick()
+  }, () => {
+    activeCellIndex.value = -1
+  })
+}
+/**
+ * 共享元素名 photo-hero 必须全局唯一：同一时刻只给「被点的格子」或「灯箱大图」其中一个。
+ * 灯箱关闭（active 为空）时名字在格子上；灯箱打开时名字在灯箱大图上。
+ */
+const isSharedCell = (i: number) => active.value === null && i === activeCellIndex.value
+const cellStyle = (m: MosaicCell, i: number) => ({
+  gridColumn: m.col + 1,
+  gridRow: m.row + 1,
+  animationDelay: entering.value ? enterDelay(m) + 'ms' : undefined,
+  'view-transition-name': isSharedCell(i) ? 'photo-hero' : undefined,
+})
+/** 灯箱大图先用已缓存的小图即时显示，同时后台加载高清 display 图，加载完再淡入替换 */
+const lightboxLoaded = ref(false)
 watch(active, (val) => {
+  lightboxLoaded.value = false
   if (val) {
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
@@ -251,6 +324,8 @@ const onVisibility = () => {
 }
 
 onMounted(() => {
+  reducedMotion.value =
+    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   measure()
   ro = new ResizeObserver(() => {
     cancelAnimationFrame(raf)
@@ -258,6 +333,7 @@ onMounted(() => {
   })
   if (rootRef.value) ro.observe(rootRef.value)
   window.addEventListener('focus', onFocus)
+  window.addEventListener('resize', measureLightboxBox)
   document.addEventListener('visibilitychange', onVisibility)
   timer = setInterval(() => reload(true), 300000)
   reload(false)
@@ -267,6 +343,7 @@ onUnmounted(() => {
   ro?.disconnect()
   cancelAnimationFrame(raf)
   window.removeEventListener('focus', onFocus)
+  window.removeEventListener('resize', measureLightboxBox)
   document.removeEventListener('visibilitychange', onVisibility)
   document.removeEventListener('keydown', onKey)
   document.body.style.overflow = ''
@@ -331,14 +408,10 @@ onUnmounted(() => {
         type="button"
         class="pw-cell"
         :class="{ 'pw-enter': entering }"
-        :style="{
-          gridColumn: m.col + 1,
-          gridRow: m.row + 1,
-          animationDelay: entering ? enterDelay(m) + 'ms' : undefined,
-        }"
+        :style="cellStyle(m, i)"
         :aria-label="`${titleOf(m.photo)}，${shootDate(m.photo)}`"
         :title="shootDate(m.photo)"
-        @click="open(m.photo)"
+        @click="open(m.photo, i)"
       >
         <MediaImage
           :src="wallThumbOf(m.photo)"
@@ -354,7 +427,24 @@ onUnmounted(() => {
           <X :size="18" />
         </button>
         <figure class="pw-lb-card">
-          <img :src="displayOf(active)" :alt="titleOf(active)" />
+          <div class="pw-lb-img" :style="{ width: lightboxBox.w + 'px', height: lightboxBox.h + 'px' }">
+            <!-- 先用已缓存的小图即时顶上，高清 display 图加载完再淡入 -->
+            <img
+              class="pw-lb-blur"
+              :src="wallThumbOf(active)"
+              alt=""
+              aria-hidden="true"
+            />
+            <img
+              class="pw-lb-full"
+              :class="{ 'is-ready': lightboxLoaded }"
+              :src="displayOf(active)"
+              :alt="titleOf(active)"
+              decoding="async"
+              fetchpriority="high"
+              @load="lightboxLoaded = true"
+            />
+          </div>
           <figcaption>
             <span class="pw-lb-title">{{ titleOf(active) }}</span>
             <span class="pw-lb-meta">
@@ -804,13 +894,49 @@ onUnmounted(() => {
   max-width: min(92vw, 600px);
   text-align: center;
 }
-.pw-lb-card img {
+/* 灯箱图容器：小图打底 + 高清图淡入，避免打开瞬间白屏/闪烁 */
+.pw-lb-img {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 0 auto;
   max-width: 100%;
   max-height: 70vh;
-  margin: 0 auto;
   border-radius: var(--radius-lg);
+  overflow: hidden;
   border: 1px solid rgba(245, 200, 143, 0.22);
   box-shadow: var(--shadow-lg);
+  background: rgba(255, 255, 255, 0.04);
+  /* 共享元素：View Transition 会把这个盒子从格子位置 morph 到最终尺寸 */
+  view-transition-name: photo-hero;
+}
+.pw-lb-img img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  border-radius: var(--radius-lg);
+  object-fit: contain;
+}
+/* 底层：已经缓存的小图，模糊放大后作为即时占位 */
+.pw-lb-blur {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(14px) saturate(1.1);
+  transform: scale(1.08);
+  opacity: 0.85;
+}
+/* 上层：高清 display 图，加载完成后淡入 */
+.pw-lb-full {
+  position: relative;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 420ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.pw-lb-full.is-ready {
+  opacity: 1;
 }
 .pw-lb-title {
   display: block;

@@ -67,6 +67,11 @@
   --dur-fast: 140ms;
   --dur-base: 200ms;
   --dur-slow: 360ms;
+  /* 动效曲线：进入/退场用 ease-out（开头快，显得响应及时），对称状态切换用 in-out */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-soft: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-reveal: 520ms;
   --font-serif: 'Cormorant Garamond', 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
   --font-sans: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', '微软雅黑', sans-serif;
   --pink-50: var(--rose-soft);
@@ -670,4 +675,50 @@ select {
 * {
   scrollbar-width: thin;
   scrollbar-color: rgba(240, 120, 182, 0.3) transparent;
+}
+
+/* ───────────────────────── 动效：共享元素 / 视图过渡 ─────────────────────────
+ * 照片墙点击格子 → 大图灯箱：格子图与灯箱大图共用一个 view-transition-name，
+ * 浏览器原生做「从格子飞到大图」的 morph（View Transitions API）。
+ * 不支持该 API 的浏览器会直接切换，功能不受影响。
+ * 这里只定义全局伪元素（scoped 样式管不到它们）。 */
+::view-transition-group(photo-hero) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(photo-hero),
+::view-transition-new(photo-hero) {
+  /* 共享元素的图片用 cover 裁切，避免 morph 时被拉伸变形 */
+  object-fit: cover;
+  border-radius: 10px;
+  overflow: hidden;
+}
+/* 打开/关闭大图时，其余整页内容做极轻的淡入淡出，不抢主角 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease-out-soft);
+}
+
+/* 仅屏幕阅读器可读 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(photo-hero),
+  ::view-transition-old(photo-hero),
+  ::view-transition-new(photo-hero),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 1ms !important;
+  }
 }
