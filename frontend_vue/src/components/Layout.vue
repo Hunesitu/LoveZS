@@ -156,10 +156,8 @@ const handleLogout = async () => {
 
 <style scoped>
 .layout {
-  --sidebar-collapsed-w: 64px;
-  --sidebar-expanded-w: 248px;
   --sidebar-w: var(--sidebar-collapsed-w);
-  --page-px: clamp(1rem, 3vw, 2.75rem);
+  --page-px: clamp(var(--space-4), 3vw, 2.75rem);
   display: flex;
   min-height: 100vh;
   overflow-x: clip;
@@ -277,7 +275,7 @@ const handleLogout = async () => {
   min-height: 54px;
   padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   color: #d8d0e5;
   background: transparent;
   text-align: left;
@@ -315,7 +313,7 @@ const handleLogout = async () => {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: #fff;
   background: var(--rose);
   font-size: 0.7rem;
@@ -399,9 +397,9 @@ const handleLogout = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   width: 100%;
-  min-height: 42px;
+  min-height: var(--touch-min);
   border: 0;
   color: var(--ink-soft);
   background: transparent;
@@ -422,9 +420,9 @@ const handleLogout = async () => {
 
 .page-content {
   width: 100%;
-  max-width: 1480px;
+  max-width: var(--container-max);
   margin: 0 auto;
-  padding: clamp(1rem, 2.4vw, 2rem) var(--page-px) clamp(1.5rem, 3vw, 3.5rem);
+  padding: clamp(var(--space-4), 2.4vw, var(--space-8)) var(--page-px) clamp(var(--space-6), 3vw, 3.5rem);
 }
 
 .top-bar {
@@ -433,9 +431,9 @@ const handleLogout = async () => {
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  height: 56px;
-  padding: 0 1rem;
+  gap: var(--space-3);
+  min-height: calc(var(--topbar-h) + var(--safe-top));
+  padding: var(--safe-top) max(var(--space-4), var(--safe-right)) 0 max(var(--space-4), var(--safe-left));
   border-bottom: 1px solid rgba(245, 200, 143, 0.12);
   background: rgba(7, 7, 13, 0.86);
   backdrop-filter: blur(16px);
@@ -453,8 +451,8 @@ const handleLogout = async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -485,6 +483,7 @@ const handleLogout = async () => {
 
   .sidebar {
     width: min(86vw, 312px);
+    padding-bottom: var(--safe-bottom);
     transform: translateX(-100%);
     transition: transform var(--dur-slow) ease;
   }
@@ -522,7 +521,7 @@ const handleLogout = async () => {
   }
 
   .page-content {
-    padding: 1rem max(1rem, env(safe-area-inset-left)) calc(1.5rem + env(safe-area-inset-bottom));
+    padding: var(--space-4) max(var(--space-4), var(--safe-right)) calc(var(--space-6) + var(--safe-bottom)) max(var(--space-4), var(--safe-left));
   }
 }
 </style>

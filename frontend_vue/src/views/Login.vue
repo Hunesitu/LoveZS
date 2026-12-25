@@ -56,7 +56,7 @@ const handleLogin = async () => {
         <div class="logo">LoveZs</div>
         <p class="romance-kicker">Private Premiere</p>
         <h1>欢迎回来</h1>
-        <p>今晚的放映即将开始，登录回到你们的回忆空间。</p>
+        <p>今晚的放映即将开始，<br />登录回到你们的回忆空间。</p>
       </div>
 
       <form class="auth-form" @submit.prevent="handleLogin">
@@ -156,7 +156,14 @@ const handleLogin = async () => {
 
 .auth-header .romance-kicker {
   justify-content: center;
-  margin-top: 0.8rem;
+  margin-top: var(--space-3);
+}
+
+.auth-header .romance-kicker::after {
+  content: '';
+  width: 28px;
+  height: 1px;
+  background: linear-gradient(270deg, var(--gold), transparent);
 }
 
 .auth-header p,
@@ -165,9 +172,14 @@ const handleLogin = async () => {
   color: var(--ink-soft);
 }
 
+.auth-header p {
+  line-height: var(--leading-normal);
+  text-wrap: balance;
+}
+
 .auth-form {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 .password-input {
@@ -175,34 +187,43 @@ const handleLogin = async () => {
 }
 
 .password-input .form-input {
-  padding-right: 4rem;
+  padding-right: 3.5rem;
 }
 
 .toggle-password {
   position: absolute;
   top: 50%;
-  right: 0.65rem;
-  padding: 0.25rem 0.45rem;
+  right: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--space-2);
   border: 0;
   color: var(--rose-bright);
   background: transparent;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 800;
   transform: translateY(-50%);
 }
 
 .auth-submit {
   width: 100%;
-  margin-top: 0.45rem;
+  margin-top: var(--space-2);
 }
 
 .auth-link {
-  margin-top: 1.5rem;
+  margin-top: var(--space-4);
   text-align: center;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .auth-link button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-2);
   border: 0;
   color: var(--rose-bright);
   background: transparent;

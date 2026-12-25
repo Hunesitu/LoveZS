@@ -196,7 +196,14 @@ const handleRegister = async () => {
 
 .auth-header .romance-kicker {
   justify-content: center;
-  margin-top: 0.8rem;
+  margin-top: var(--space-3);
+}
+
+.auth-header .romance-kicker::after {
+  content: '';
+  width: 28px;
+  height: 1px;
+  background: linear-gradient(270deg, var(--gold), transparent);
 }
 
 .auth-header p,
@@ -205,21 +212,26 @@ const handleRegister = async () => {
   color: var(--ink-soft);
 }
 
+.auth-header p {
+  line-height: var(--leading-normal);
+  text-wrap: balance;
+}
+
 .auth-notice {
-  margin: 0 0 1.2rem;
-  padding: 0.7rem 0.9rem;
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid rgba(255, 127, 154, 0.35);
   border-radius: var(--radius-sm);
   background: rgba(255, 127, 154, 0.08);
   color: rgba(255, 200, 214, 0.95);
-  font-size: 0.85rem;
-  line-height: 1.5;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
   text-align: center;
 }
 
 .auth-form {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 .password-input {
@@ -227,34 +239,43 @@ const handleRegister = async () => {
 }
 
 .password-input .form-input {
-  padding-right: 4rem;
+  padding-right: 3.5rem;
 }
 
 .toggle-password {
   position: absolute;
   top: 50%;
-  right: 0.65rem;
-  padding: 0.25rem 0.45rem;
+  right: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--space-2);
   border: 0;
   color: var(--rose-bright);
   background: transparent;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 800;
   transform: translateY(-50%);
 }
 
 .auth-submit {
   width: 100%;
-  margin-top: 0.45rem;
+  margin-top: var(--space-2);
 }
 
 .auth-link {
-  margin-top: 1.5rem;
+  margin-top: var(--space-4);
   text-align: center;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .auth-link button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-2);
   border: 0;
   color: var(--rose-bright);
   background: transparent;

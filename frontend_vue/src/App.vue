@@ -25,9 +25,9 @@ const uiStore = useUiStore()
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.85rem;
+  gap: var(--space-3);
   width: min(92vw, 420px);
-  padding: 0.9rem 1rem;
+  padding: var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   color: var(--ink);
@@ -56,14 +56,15 @@ const uiStore = useUiStore()
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--ink-soft);
   background: rgba(255, 255, 255, 0.06);
-  font-size: 1.2rem;
+  font-size: var(--text-xl);
   line-height: 1;
 }
 
@@ -72,11 +73,11 @@ const uiStore = useUiStore()
   border-color: var(--line-strong);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .toast {
-    right: 1rem;
-    bottom: 1rem;
-    left: 1rem;
+    right: max(var(--space-4), var(--safe-right));
+    bottom: max(var(--space-4), var(--safe-bottom));
+    left: max(var(--space-4), var(--safe-left));
     width: auto;
   }
 }
