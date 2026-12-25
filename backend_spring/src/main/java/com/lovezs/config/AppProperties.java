@@ -47,6 +47,8 @@ public class AppProperties {
     public static class Compat {
         private boolean backupExportRequiresAuth = true;
         private boolean refreshOnLogin = true;
+        private boolean registrationEnabled = false;
+        private boolean publicReadEnabled = false;
     }
 
     @Data

@@ -73,6 +73,11 @@ lovezs:
     # The Vue client posts {refresh} to /auth/login/ when a token expires.
     # Django rejects it, but honouring it makes the existing frontend work unchanged.
     refresh-on-login: ${REFRESH_ON_LOGIN:true}
+    # Public self-registration is disabled by default; enable temporarily when onboarding.
+    registration-enabled: ${REGISTRATION_ENABLED:false}
+    # Require authentication for diaries/photos/countdowns reads by default; set true
+    # only to restore anonymous read-only browsing.
+    public-read-enabled: ${PUBLIC_READ_ENABLED:false}
   pagination:
     default-page-size: 20
     max-page-size: 50

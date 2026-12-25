@@ -1,7 +1,6 @@
 # LoveZs production deployment: Spring Boot + Vue + PostgreSQL + Nginx.
 # Build the backend jar on a build machine before using Dockerfile.prebuilt.
 # See DEPLOYMENT.md; existing database schema and persistent data are required.
-version: '3.9'
 
 # Reusable log rotation — fixes the unbounded container-log growth found during
 # the production inspection (previously json-file had no max-size).
@@ -62,9 +61,11 @@ services:
       BACKUP_EXPORT_REQUIRES_AUTH: "true"
       # The Vue client POSTs {refresh} to /auth/login/ on token expiry.
       REFRESH_ON_LOGIN: "true"
-      # Optional WebP/HEIC derivative generator, e.g.
-      #   "cwebp -q 82 {input} -o {output}"
-      MEDIA_CONVERTER_COMMAND: ""
+      # Close public self-registration and anonymous reads by default.
+      REGISTRATION_ENABLED: "${REGISTRATION_ENABLED:-false}"
+      PUBLIC_READ_ENABLED: "${PUBLIC_READ_ENABLED:-false}"
+      # Built-in WebP/HEIC derivative generator (compressed / thumbnails / thumbs-small).
+      MEDIA_CONVERTER_COMMAND: "${MEDIA_CONVERTER_COMMAND:-python3 /app/scripts/generate_derivatives.py {root} {filename}}"
     # The image ENTRYPOINT starts the jar without changing the existing schema.
     depends_on:
       postgres:

@@ -56,7 +56,7 @@ public class PhotoController {
     @PostMapping("/upload/")
     public Map<String, Object> upload(
             @RequestParam(value = "photos", required = false) MultipartFile[] photos) {
-        PhotoService.UploadResult result = photoService.upload(photos);
+        PhotoService.UploadResult result = photoService.upload(photos, AuthUser.current().orElse(null));
         return ApiResponse.success(result.data(), result.message());
     }
 }

@@ -14,17 +14,28 @@
 # =============================================================================
 FROM eclipse-temurin:17-jre-jammy
 
+ARG PIP_INDEX_URL=
+
 # curl is required by the container HEALTHCHECK (compose also probes /api/health/).
+# python3 + Pillow + pillow-heif power HEIC/WebP derivative generation.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ca-certificates tzdata \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends curl ca-certificates tzdata python3 python3-pip \
+    && if [ -n "$PIP_INDEX_URL" ]; then \
+         pip3 install --no-cache-dir -i "$PIP_INDEX_URL" pillow pillow-heif; \
+       else \
+         pip3 install --no-cache-dir pillow pillow-heif; \
+       fi \
+    && python3 -c "from PIL import Image; import pillow_heif; pillow_heif.register_heif_opener()" \
+    && rm -rf /var/lib/apt/lists/* /root/.cache/pip
 
 ENV TZ=Asia/Shanghai \
     JAVA_OPTS="-Xms128m -Xmx384m -XX:MaxMetaspaceSize=160m -Djava.security.egd=file:/dev/./urandom"
 
 WORKDIR /app
 COPY target/lovezs-api-1.0.0.jar /app/app.jar
-RUN mkdir -p /app/media/uploads /app/logs
+COPY scripts /app/scripts
+RUN chmod +x /app/scripts/generate_derivatives.py \
+    && mkdir -p /app/media/uploads /app/logs
 
 # Keep running as root: ./data/media was written by the Django container as root.
 EXPOSE 8000

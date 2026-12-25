@@ -30,6 +30,9 @@ public class AuthService {
     /** POST /api/auth/register/ -> {user, token:{access,refresh}} with HTTP 201. */
     @Transactional
     public Map<String, Object> register(Map<String, Object> body) {
+        if (!properties.getCompat().isRegistrationEnabled()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "当前已关闭公开注册，请联系管理员");
+        }
         String username = Args.str(body, "username");
         String password = Args.str(body, "password");
         if (username == null || username.isBlank()) {

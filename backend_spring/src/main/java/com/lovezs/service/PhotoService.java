@@ -21,10 +21,11 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.time.Instant;
 import java.util.*;
 
@@ -64,8 +65,6 @@ public class PhotoService {
     public Map<String, Object> create(Map<String, Object> body, AuthUser user) {
         Photo p = new Photo();
         apply(p, body, true);
-        // PhotoViewSet.perform_create() sets created_by=request.user (unlike the
-        // custom upload action, which leaves it NULL). Keep that distinction.
         p.setCreatedById(user == null ? null : user.getId());
         Instant now = Instant.now();
         p.setCreatedAt(now);
@@ -89,9 +88,24 @@ public class PhotoService {
     public void delete(Long id, AuthUser user) {
         Photo p = find(id);
         assertCanWrite(p, user);
+        String filename = p.getFilename();
         // DiaryPhoto.photo is on_delete=CASCADE in Django but NO ACTION in PostgreSQL.
         cascadeDeleteDao.deletePhotoDependents(id);
         repository.delete(p);
+        scheduleFileCleanup(filename);
+    }
+
+    private void scheduleFileCleanup(String filename) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    mediaService.deleteMediaFiles(filename);
+                }
+            });
+        } else {
+            mediaService.deleteMediaFiles(filename);
+        }
     }
 
     public record UploadResult(String message, Map<String, Object> data) {
@@ -100,6 +114,12 @@ public class PhotoService {
     /** POST /api/photos/upload/ — multipart field name is "photos". */
     @Transactional
     public UploadResult upload(MultipartFile[] files) {
+        return upload(files, null);
+    }
+
+    /** POST /api/photos/upload/ — multipart field name is "photos". */
+    @Transactional
+    public UploadResult upload(MultipartFile[] files, AuthUser user) {
         if (files == null || files.length == 0 || Arrays.stream(files).allMatch(MultipartFile::isEmpty)) {
             throw ApiException.badRequest("没有上传文件");
         }
@@ -139,13 +159,9 @@ public class PhotoService {
             }
             String filename = stored.filename();
             if (image && MediaService.isHeif(filename) && stored.compressedUrl().isEmpty()) {
-                try {
-                    Files.deleteIfExists(mediaService.root().resolve(filename));
-                } catch (IOException ignored) {
-                    // best effort, matching os.remove() in Django
-                }
+                mediaService.deleteMediaFiles(filename);
                 throw ApiException.badRequest(
-                        "HEIC 图片转换失败，请改用 JPG/PNG，或联系管理员检查 pillow-heif 是否已安装");
+                        "HEIC 图片转换失败，请改用 JPG/PNG，或联系管理员检查图片转码组件");
             }
 
             Photo p = new Photo();
@@ -160,9 +176,7 @@ public class PhotoService {
             p.setCompressedUrl(stored.compressedUrl());
             p.setCreatedAt(Instant.now());
             p.setUpdatedAt(Instant.now());
-            // Django's upload action does NOT call perform_create, so created_by stays NULL.
-            // Preserved deliberately; see MIGRATION.md.
-            p.setCreatedById(null);
+            p.setCreatedById(user == null ? null : user.getId());
             repository.save(p);
             photos.add(p);
             if (image) {

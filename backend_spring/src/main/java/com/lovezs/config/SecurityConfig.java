@@ -25,9 +25,10 @@ import java.util.List;
 
 /**
  * Mirrors the effective DRF permission matrix:
- * - anonymous GET on diaries / photos / countdowns (IsOwnerOrReadOnly / IsAdminOrReadOnly)
+ * - optional anonymous GET/HEAD on diaries / photos / countdowns when compat.publicReadEnabled=true
+ *   (authenticated by default)
  * - authenticated writes (object-level owner / staff checks live in the services)
- * - authenticated-only notifications, games, profile, admin/clear
+ * - authenticated-only notifications, games, profile, backup/export, admin/clear
  */
 @Configuration
 @EnableWebSecurity
@@ -43,10 +44,12 @@ public class SecurityConfig {
         var authz = http.authorizeHttpRequests(registry -> {
             registry.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
             registry.requestMatchers("/api/health/", "/api/auth/register/", "/api/auth/login/").permitAll();
-            registry.requestMatchers(HttpMethod.GET,
-                    "/api/diaries/**", "/api/photos/**", "/api/countdowns/**").permitAll();
-            registry.requestMatchers(HttpMethod.HEAD,
-                    "/api/diaries/**", "/api/photos/**", "/api/countdowns/**").permitAll();
+            if (properties.getCompat().isPublicReadEnabled()) {
+                registry.requestMatchers(HttpMethod.GET,
+                        "/api/diaries/**", "/api/photos/**", "/api/countdowns/**").permitAll();
+                registry.requestMatchers(HttpMethod.HEAD,
+                        "/api/diaries/**", "/api/photos/**", "/api/countdowns/**").permitAll();
+            }
             registry.requestMatchers("/media/**", "/static/**", "/error", "/").permitAll();
             if (!properties.getCompat().isBackupExportRequiresAuth()) {
                 // Escape hatch to reproduce the (unsafe) Django behaviour exactly.

@@ -41,17 +41,28 @@ RUN mvn -B -q -DskipTests package \
 # -------------------------------------------------------------- runtime stage
 FROM eclipse-temurin:17-jre-jammy
 
+ARG PIP_INDEX_URL=
+
 # curl is used by the container healthcheck (nginx healthcheck hits /api/health/).
+# python3 + Pillow + pillow-heif power HEIC/WebP derivative generation.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ca-certificates tzdata \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends curl ca-certificates tzdata python3 python3-pip \
+    && if [ -n "$PIP_INDEX_URL" ]; then \
+         pip3 install --no-cache-dir -i "$PIP_INDEX_URL" pillow pillow-heif; \
+       else \
+         pip3 install --no-cache-dir pillow pillow-heif; \
+       fi \
+    && python3 -c "from PIL import Image; import pillow_heif; pillow_heif.register_heif_opener()" \
+    && rm -rf /var/lib/apt/lists/* /root/.cache/pip
 
 ENV TZ=Asia/Shanghai \
     JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom"
 
 WORKDIR /app
 COPY --from=build /lovezs-api.jar /app/app.jar
-RUN mkdir -p /app/media/uploads /app/logs
+COPY scripts /app/scripts
+RUN chmod +x /app/scripts/generate_derivatives.py \
+    && mkdir -p /app/media/uploads /app/logs
 
 # Keep running as root: the existing ./data/media bind mount was written by the
 # Django container as root. Switching users here would make uploads fail with EACCES.

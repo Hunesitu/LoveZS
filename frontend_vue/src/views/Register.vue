@@ -16,6 +16,7 @@ const confirmPassword = ref('')
 const isSubmitting = ref(false)
 const showPassword = ref(false)
 const showConfirmPassword = ref(false)
+const registrationNotice = ref('')
 
 const validateForm = () => {
   if (!formData.value.username.trim()) {
@@ -45,6 +46,7 @@ const handleRegister = async () => {
   if (!validateForm()) return
 
   isSubmitting.value = true
+  registrationNotice.value = ''
   try {
     const response = await register(formData.value)
     if (response.success && response.data) {
@@ -54,11 +56,18 @@ const handleRegister = async () => {
     }
   } catch (error: any) {
     console.error('Register error:', error)
+    const status = error.response?.status
     const data = error.response?.data
-    uiStore.showToast(
-      data?.errors?.username?.[0] || data?.errors?.password?.[0] || data?.message || '注册失败',
-      'error'
-    )
+    const message =
+      data?.errors?.username?.[0] ||
+      data?.errors?.password?.[0] ||
+      data?.message ||
+      data?.detail ||
+      (status === 403 ? '当前已关闭公开注册，请联系管理员' : '注册失败')
+    if (status === 403) {
+      registrationNotice.value = message
+    }
+    uiStore.showToast(message, 'error')
   } finally {
     isSubmitting.value = false
   }
@@ -75,6 +84,10 @@ const handleRegister = async () => {
         <h1>创建账号</h1>
         <p>创建一间私人的放映厅，开始收藏你们的美好时光。</p>
       </div>
+
+      <p v-if="registrationNotice" class="auth-notice" role="alert">
+        {{ registrationNotice }}
+      </p>
 
       <form class="auth-form" @submit.prevent="handleRegister">
         <div class="form-group">
@@ -190,6 +203,18 @@ const handleRegister = async () => {
 .auth-link {
   margin: 0;
   color: var(--ink-soft);
+}
+
+.auth-notice {
+  margin: 0 0 1.2rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgba(255, 127, 154, 0.35);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 127, 154, 0.08);
+  color: rgba(255, 200, 214, 0.95);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .auth-form {

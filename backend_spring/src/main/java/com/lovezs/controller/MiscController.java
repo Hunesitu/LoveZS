@@ -2,6 +2,7 @@ package com.lovezs.controller;
 
 import com.lovezs.common.ApiException;
 import com.lovezs.common.ApiResponse;
+import com.lovezs.config.AppProperties;
 import com.lovezs.security.AuthUser;
 import com.lovezs.service.BackupService;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ import java.util.Map;
 public class MiscController {
 
     private final BackupService backupService;
+    private final AppProperties properties;
 
     /**
      * GET /api/health/ — plain JsonResponse in Django, NOT the {success:...} envelope.
@@ -44,6 +46,12 @@ public class MiscController {
     /** GET /api/backup/export/ — streams the ZIP instead of buffering 600MB in memory. */
     @GetMapping("/api/backup/export/")
     public ResponseEntity<StreamingResponseBody> exportBackup() {
+        if (properties.getCompat().isBackupExportRequiresAuth()) {
+            AuthUser user = AuthUser.require();
+            if (!user.isStaff()) {
+                throw ApiException.forbidden("仅管理员可导出备份");
+            }
+        }
         StreamingResponseBody stream = output -> backupService.writeZip(output);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,

@@ -67,7 +67,7 @@ const handleClearAllData = async () => {
       </div>
     </div>
 
-    <section class="card cinematic-card">
+    <section v-if="userStore.isAdmin" class="card cinematic-card">
       <h2 class="section-title">数据备份</h2>
       <p class="section-description">导出媒体文件备份（照片、视频等）到本地 zip 文件，把重要画面多留一份。</p>
       <button type="button" class="btn-primary" :disabled="isExporting" @click="handleExportBackup">
@@ -93,7 +93,7 @@ const handleClearAllData = async () => {
         </div>
         <div class="info-item">
           <span>技术栈</span>
-          <strong>Django + Vue 3</strong>
+          <strong>Spring Boot + Vue 3</strong>
         </div>
       </div>
     </section>
