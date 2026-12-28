@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Calendar as CalendarIcon, Edit, Heart, Plus, Trash2, Trophy } from 'lucide-vue-next'
 import dayjs from 'dayjs'
 import { useCountdowns } from '@/composables/useCountdowns'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import { findNextMilestone } from '@/utils/milestones'
+import { centerOf, emitFx } from '@/utils/fxBus'
+import { playCelebrate } from '@/utils/sound'
 import type { Countdown, CreateCountdownRequest } from '@/types'
 
 const { countdowns, loadCountdowns, createCountdown, updateCountdown, deleteCountdown } = useCountdowns()
@@ -19,6 +21,26 @@ const recurringMonth = ref<number | null>(null)
 const recurringDay = ref<number | null>(null)
 const isSubmitting = ref(false)
 const editingId = ref<number | null>(null)
+const nowMs = ref(Date.now())
+let liveTimer: ReturnType<typeof setInterval> | null = null
+
+const liveSubCountdown = computed(() => {
+  const now = dayjs(nowMs.value)
+  const endOfDay = now.endOf('day')
+  const diffSec = Math.max(0, endOfDay.diff(now, 'second'))
+  const hh = String(Math.floor(diffSec / 3600)).padStart(2, '0')
+  const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0')
+  const ss = String(diffSec % 60).padStart(2, '0')
+  return `${hh}:${mm}:${ss}`
+})
+
+const triggerCelebrate = (event: MouseEvent, label = '庆祝这一刻 ✨') => {
+  const { x, y } = centerOf(event.currentTarget as Element)
+  emitFx({ type: 'fireworks', x, y: Math.max(120, y - 60), count: 44 })
+  emitFx({ type: 'confetti', x, y, count: 46 })
+  playCelebrate()
+  uiStore.showToast(label, 'success')
+}
 
 const daysInMonth = computed(() => {
   if (!recurringMonth.value) return 31
@@ -145,6 +167,13 @@ const handleDelete = async (id: number) => {
 
 onMounted(() => {
   loadCountdowns()
+  liveTimer = setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
+})
+
+onUnmounted(() => {
+  if (liveTimer) clearInterval(liveTimer)
 })
 </script>
 
@@ -215,7 +244,16 @@ onMounted(() => {
       </form>
     </section>
 
-    <section v-if="nextMilestone" class="milestone-card cinematic-card">
+    <section
+      v-if="nextMilestone"
+      v-tilt="3"
+      class="milestone-card cinematic-card is-celebratable"
+      role="button"
+      tabindex="0"
+      title="点击放礼花庆祝"
+      @click="triggerCelebrate($event, `为「${nextMilestone.title}」提前放礼花 ✨`)"
+      @keydown.enter="triggerCelebrate($event as unknown as MouseEvent, `为「${nextMilestone.title}」提前放礼花 ✨`)"
+    >
       <div>
         <h2 class="section-title">
           <Trophy :size="20" class="section-icon" />
@@ -224,7 +262,7 @@ onMounted(() => {
         <p class="milestone-copy">
           {{ nextMilestone.title }} 在
           <strong>{{ nextMilestone.remaining }}</strong> 天后抵达，
-          就是 {{ dayjs(nextMilestone.targetDate).format('YYYY年M月D日') }}，下一束追光已经在路上。
+          就是 {{ dayjs(nextMilestone.targetDate).format('YYYY年M月D日') }}，今日还剩 <span class="live-hms">{{ liveSubCountdown }}</span>。
         </p>
         <div class="progress-bar">
           <span :style="{ width: `${nextMilestone.progress}%` }"></span>
@@ -239,7 +277,14 @@ onMounted(() => {
       </h2>
 
       <div v-if="sortedCountdowns.length > 0" class="countdowns-list">
-        <article v-for="countdown in sortedCountdowns" :key="countdown.id" class="countdown-item cinematic-card">
+        <article
+          v-for="countdown in sortedCountdowns"
+          :key="countdown.id"
+          v-tilt="4"
+          class="countdown-item cinematic-card"
+          :class="{ 'is-today': (countdown.days || 0) === 0 }"
+          @click="(countdown.days || 0) === 0 && triggerCelebrate($event, `今天就是「${countdown.title}」🎉`)"
+        >
           <div class="item-content">
             <h3 class="item-title">{{ countdown.title }}</h3>
             <p class="item-date">{{ formatDateDisplay(countdown) }}</p>
@@ -289,12 +334,12 @@ onMounted(() => {
   flex: 1;
   align-items: center;
   justify-content: center;
-  min-height: 42px;
-  padding: 0.6rem 0.85rem;
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-low);
   cursor: pointer;
 }
 
@@ -305,95 +350,124 @@ onMounted(() => {
 }
 
 .radio-option.active {
-  color: var(--rose-bright);
+  color: var(--rose-on-container);
   border-color: var(--line-strong);
-  background: rgba(240, 120, 182, 0.14);
-  font-weight: 700;
+  background: var(--rose-container);
+  font-weight: 600;
 }
 
 .form-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 0.7rem;
+  gap: var(--space-3);
+}
+
+.milestone-card.is-celebratable {
+  cursor: pointer;
+}
+
+.milestone-card.is-celebratable:focus-visible {
+  outline: 2px solid var(--rose);
+  outline-offset: 2px;
+}
+
+.live-hms {
+  color: var(--gold);
+  font-family: var(--font-num);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .milestone-copy {
-  margin: 0.7rem 0 0.8rem;
+  margin: var(--space-3) 0;
   color: var(--ink-soft);
-  line-height: 1.7;
+  line-height: var(--leading-normal);
+}
+
+.countdown-item.is-today {
+  cursor: pointer;
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-glow);
 }
 
 .milestone-copy strong {
-  color: var(--rose-bright);
+  color: var(--rose);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .progress-bar {
   overflow: hidden;
-  height: 0.62rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-container);
 }
 
 .progress-bar span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--violet), var(--rose-bright));
-  transition: width var(--dur-slow) ease;
+  background: linear-gradient(90deg, var(--rose), var(--gold));
+  transition: width var(--dur-slow) var(--ease-out);
 }
 
 .countdowns-section {
   display: grid;
-  gap: 0.9rem;
+  gap: var(--space-4);
 }
 
 .countdowns-list {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .countdown-item {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem;
-  transition: transform var(--dur-base) ease;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
 .countdown-item:hover {
-  transform: translateY(-3px);
+  transform: translateY(-2px);
 }
 
 .item-title {
   margin: 0;
   color: var(--ink);
-  font-size: 1rem;
+  font-size: var(--text-base);
+  font-weight: 600;
 }
 
 .item-date {
-  margin: 0.25rem 0 0;
-  color: var(--ink-soft);
+  margin: var(--space-1) 0 0;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
 }
 
 .item-days {
-  margin: 0.45rem 0 0;
-  color: var(--rose-bright);
-  font-size: 1.05rem;
-  font-weight: 800;
+  margin: var(--space-2) 0 0;
+  color: var(--rose);
+  font-family: var(--font-num);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .item-actions {
   display: flex;
-  gap: 0.3rem;
+  gap: var(--space-1);
 }
 
 .action-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   border: 1px solid transparent;
   color: var(--ink-muted);
   background: transparent;
@@ -402,7 +476,7 @@ onMounted(() => {
 .action-btn:hover {
   color: var(--rose-bright);
   border-color: var(--line);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-container);
 }
 
 .action-btn.danger:hover {
@@ -410,22 +484,22 @@ onMounted(() => {
 }
 
 .empty-state-card {
-  padding: 1rem;
+  padding: var(--space-4);
 }
 
 .empty-state {
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .empty-state svg {
-  color: var(--rose-bright);
+  color: var(--rose);
 }
 
 .empty-state p {
   margin: 0;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 599px) {
   .radio-group,
   .form-actions {
     flex-direction: column;

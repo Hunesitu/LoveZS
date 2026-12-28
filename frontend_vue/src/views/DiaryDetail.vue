@@ -518,42 +518,43 @@ onUnmounted(() => {
 }
 
 .inline-badge {
-  padding: 0.12rem 0.4rem;
-  border-radius: 999px;
-  color: var(--rose-bright);
-  background: rgba(240, 120, 182, 0.14);
+  padding: 0.12rem 0.5rem;
+  border-radius: var(--radius-pill);
+  color: var(--rose-on-container);
+  background: var(--rose-container);
   font-family: var(--font-sans);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 .meta-line {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-top: 0.45rem;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
   color: var(--ink-soft);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .cinematic-quote {
-  max-width: 720px;
-  margin: 0.95rem 0 0;
+  max-width: var(--container-reading);
+  margin: var(--space-4) 0 0;
 }
 
 .pinned {
-  color: var(--rose-bright);
+  color: var(--rose);
   transform: rotate(45deg);
 }
 
 .content-section {
-  margin: 1.25rem 0;
+  margin: var(--space-5) 0;
 }
 
 .content-text {
   margin: 0;
   color: var(--ink);
   font: inherit;
-  font-size: 0.98rem;
+  font-size: var(--text-base);
   line-height: 1.85;
   white-space: pre-wrap;
   word-break: break-word;
@@ -561,31 +562,32 @@ onUnmounted(() => {
 
 .photos-section,
 .comments-section {
-  padding-top: 1.25rem;
-  margin-top: 1.25rem;
+  padding-top: var(--space-5);
+  margin-top: var(--space-5);
   border-top: 1px solid var(--line);
 }
 
 .photos-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  gap: 0.75rem;
-  margin-top: 0.8rem;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
 }
 
 .photo-item {
   position: relative;
   overflow: hidden;
   padding: 0;
-  border: 1px solid rgba(245, 200, 143, 0.14);
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.06);
-  transition: transform var(--dur-slow) ease, border-color var(--dur-slow) ease;
+  background: var(--surface-container);
+  transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
 }
 
 .photo-item:hover {
   border-color: var(--line-strong);
-  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
 }
 
 .photo-image {
@@ -600,89 +602,90 @@ onUnmounted(() => {
   left: 50%;
   display: grid;
   place-items: center;
-  width: 2.2rem;
-  height: 2.2rem;
-  border-radius: 50%;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.55);
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-pill);
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.56);
   transform: translate(-50%, -50%);
 }
 
 .comment-form {
-  margin: 0.85rem 0 1rem;
+  margin: var(--space-3) 0 var(--space-4);
 }
 
 .comment-form-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-top: 0.55rem;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
 }
 
 .char-count,
 .no-comments {
-  color: var(--ink-soft);
-  font-size: 0.8rem;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
 }
 
 .btn-sm {
-  min-height: 34px;
+  min-height: 36px;
   padding: 0.4rem 0.85rem;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 
 .comments-list {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .comment-item,
 .reply-item,
 .reply-form {
-  padding: 0.75rem;
-  border: 1px solid var(--line);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line-subtle);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-low);
 }
 
 .comment-header {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.35rem;
-  color: var(--ink-soft);
-  font-size: 0.8rem;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
 }
 
 .comment-header strong {
   color: var(--rose-bright);
+  font-weight: 600;
 }
 
 .comment-content {
   margin: 0;
   color: var(--ink);
-  line-height: 1.65;
+  line-height: var(--leading-normal);
   white-space: pre-wrap;
 }
 
 .comment-actions,
 .reply-form-btns {
   display: flex;
-  gap: 0.5rem;
-  margin-top: 0.45rem;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 .comment-reply-btn,
 .comment-delete-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.18rem 0.4rem;
+  gap: var(--space-1);
+  padding: 0.2rem 0.45rem;
   border: 1px solid transparent;
   color: var(--ink-muted);
   background: transparent;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 
 .comment-reply-btn:hover {
@@ -695,13 +698,14 @@ onUnmounted(() => {
 
 .replies-list {
   display: grid;
-  gap: 0.5rem;
-  margin-top: 0.65rem;
-  margin-left: 1.25rem;
-  padding-left: 0.85rem;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  margin-left: var(--space-5);
+  padding-left: var(--space-3);
   border-left: 2px solid var(--line);
 }
 
+/* 全屏照片预览保持影院级暗底 */
 .preview-overlay {
   position: fixed;
   inset: 0;
@@ -709,9 +713,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(0.5rem, 2vw, 1.25rem);
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(6px);
+  padding:
+    max(var(--space-3), var(--safe-top))
+    max(var(--space-3), var(--safe-right))
+    max(var(--space-3), var(--safe-bottom))
+    max(var(--space-3), var(--safe-left));
+  background: var(--lightbox-bg);
+  backdrop-filter: blur(14px);
 }
 
 .preview-content {
@@ -729,7 +737,7 @@ onUnmounted(() => {
   justify-content: center;
   max-width: 100%;
   max-height: calc(100vh - 1rem);
-  transition: transform var(--dur-slow) ease;
+  transition: transform var(--dur-slow) var(--ease-out);
 }
 
 .preview-image {
@@ -745,39 +753,39 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--line);
-  color: #fff;
-  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.52);
 }
 
 .preview-close {
   position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
+  top: var(--space-2);
+  right: var(--space-2);
   z-index: 3;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 999px;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border-radius: var(--radius-pill);
 }
 
 .zoom-controls {
   position: absolute;
-  top: 0.5rem;
+  top: var(--space-2);
   left: 50%;
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: var(--radius-md);
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
   background: rgba(0, 0, 0, 0.58);
   transform: translateX(-50%);
 }
 
 .zoom-btn {
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--radius-sm);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
 }
 
 .zoom-btn:disabled {
@@ -787,8 +795,8 @@ onUnmounted(() => {
 
 .zoom-level {
   min-width: 2.5rem;
-  color: #fff;
-  font-size: 0.75rem;
+  color: #ffffff;
+  font-size: var(--text-xs);
   text-align: center;
 }
 
@@ -796,33 +804,33 @@ onUnmounted(() => {
   position: absolute;
   top: 50%;
   z-index: 2;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 999px;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border-radius: var(--radius-pill);
   transform: translateY(-50%);
 }
 
 .preview-nav--prev {
-  left: 0.75rem;
+  left: var(--space-3);
 }
 
 .preview-nav--next {
-  right: 0.75rem;
+  right: var(--space-3);
 }
 
 .preview-counter {
   position: absolute;
-  bottom: 0.75rem;
+  bottom: var(--space-3);
   left: 50%;
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.55);
-  font-size: 0.8rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius-pill);
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.56);
+  font-size: var(--text-xs);
   transform: translateX(-50%);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 599px) {
   .detail-header,
   .header-actions,
   .comment-form-actions {

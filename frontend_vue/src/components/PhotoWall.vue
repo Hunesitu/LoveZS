@@ -1,16 +1,19 @@
 <script setup lang="ts">
 /**
- * 首页 · 全屏爱心照片墙
+ * 首页 · 全屏 3D 互动爱心照片墙
  * 取回全部照片，按数量自适应生成一颗铺满整屏的大爱心马赛克（每张照片至少出现一次）。
- * 窗口重新获得焦点 / 页面可见 / 定时静默刷新，上传新照片后自动出现。
- * 设计令牌沿用 src/style.css 的暗夜玫瑰金体系；点击任意照片放大查看故事。
+ * v4.0 升级：macOS Dock 波浪悬浮、灵动岛控制台（散开星海 ⇄ 聚拢成心 / 心动脉冲 / 随机抽回忆）、
+ * 以及 3D 拍立得翻转故事灯箱（左右切换、键盘/滑动切图、双击冒爱心）。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Heart, X } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Heart, RotateCw, Shuffle, Sparkles, X } from 'lucide-vue-next'
 import dayjs from 'dayjs'
 import { getAllPhotosCached } from '@/api/photo'
 import { getDiaries } from '@/api/diary'
 import { getMediaUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
+import { centerOf, emitFx } from '@/utils/fxBus'
+import { playCelebrate, playFlip, playHeart, playTap } from '@/utils/sound'
+import { useUiStore } from '@/stores/ui'
 import MediaImage from '@/components/MediaImage.vue'
 import type { Photo } from '@/types'
 
@@ -82,22 +85,40 @@ const HIDDEN_DIARY_TITLES = [
   '最扣分的事',
   '莫名其妙的心情',
   '要吃的大饼',
-  '记录'
+  '记录',
 ]
 
+const uiStore = useUiStore()
 const allPhotos = ref<Photo[]>([])
 const hiddenPhotoIds = ref<Set<number>>(new Set())
 const isLoading = ref(true)
 const loadError = ref(false)
 const active = ref<Photo | null>(null)
 const rootRef = ref<HTMLElement | null>(null)
+const gridRef = ref<HTMLElement | null>(null)
 const cw = ref(0)
 const ch = ref(0)
 
-/** 一次性入场：心形从中心向外绽放，播完即收，不做常驻动效 */
+/** 一次性入场：心形从中心向外绽放 */
 const entering = ref(false)
 let hasEntered = false
 let enterTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 交互状态：星海散开 / 心动脉冲 / 随机抽回忆 / 波浪悬浮 */
+const layoutMode = ref<'heart' | 'constellation'>('heart')
+const isPulsing = ref(false)
+const isRolling = ref(false)
+const rouletteIdx = ref(-1)
+const hoverPointer = ref<{ x: number; y: number } | null>(null)
+const isFlipped = ref(false)
+const showLikePop = ref(false)
+const likePopKey = ref(0)
+
+let pulseTimer: ReturnType<typeof setTimeout> | null = null
+let rouletteTimer: ReturnType<typeof setTimeout> | null = null
+let likePopTimer: ReturnType<typeof setTimeout> | null = null
+let hoverRaf = 0
+let touchStartX = 0
 
 /** 可解码的静态图片（排除视频与无派生图的 HEIC），按时间升序 */
 const sortedPhotos = computed(() =>
@@ -106,7 +127,7 @@ const sortedPhotos = computed(() =>
     .sort((a, b) => dayjs(a.created_at).valueOf() - dayjs(b.created_at).valueOf()),
 )
 const heart = computed<HeartMask>(() => solveHeart(sortedPhotos.value.length))
-const layout = computed(() => computeLayout(heart.value.cols, heart.value.rows, cw.value - 48, ch.value - 48))
+const layout = computed(() => computeLayout(heart.value.cols, heart.value.rows, cw.value - 48, ch.value - 120))
 const gridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${heart.value.cols}, ${layout.value.cell}px)`,
   gridTemplateRows: `repeat(${heart.value.rows}, ${layout.value.cell}px)`,
@@ -125,13 +146,30 @@ const mosaic = computed<MosaicCell[]>(() => {
   return out
 })
 
-/** 入场延迟：离中心越远越晚亮起，整颗心在 ~1.4s 内绽放完成 */
+/** 入场与脉冲延迟：离中心越远越晚绽放 */
 const enterDelay = (m: MosaicCell): number => {
   const { cols, rows } = heart.value
   const dx = (m.col - (cols - 1) / 2) / cols
   const dy = (m.row - (rows - 1) / 2) / rows
   return Math.min(900, Math.round(Math.hypot(dx, dy) * 1800))
 }
+
+/** 黄金角星海散开偏移（纯确定性计算，限定在安全画布范围内） */
+const scatterOffsets = computed(() => {
+  const maxX = Math.max(110, Math.min(cw.value * 0.38, 420))
+  const maxY = Math.max(90, Math.min(ch.value * 0.32, 260))
+  const count = Math.max(mosaic.value.length, 1)
+  const golden = 2.399963229728653
+  return mosaic.value.map((_, i) => {
+    const radius = Math.sqrt((i + 0.5) / count)
+    const angle = i * golden
+    const tx = Math.cos(angle) * radius * maxX
+    const ty = Math.sin(angle) * radius * maxY
+    const rot = ((i * 37) % 30) - 15
+    return { tx: Math.round(tx), ty: Math.round(ty), rot }
+  })
+})
+
 watch(
   () => mosaic.value.length > 0,
   (has) => {
@@ -147,14 +185,7 @@ watch(
 )
 
 const thumbOf = (p: Photo) => getMediaUrl(p, 'thumbnail')
-
-/**
- * 照片墙专用小尺寸缩略图（200px 宽，约 3–10KB/张）。
- * 爱心格子实际只有约 48–96px，标准 thumbnail（720–960px、均值 ~78KB）太大：
- * 全墙 148 格原本要下 11MB。小图缺失（如未来新上传的照片）时回退标准 thumbnail。
- */
 const wallThumbOf = (p: Photo) => getSmallThumbUrl(p) || thumbOf(p)
-
 const displayOf = (p: Photo) => getMediaUrl(p, 'display')
 const shootDate = (p: Photo): string => {
   const name = p.original_name || ''
@@ -167,25 +198,114 @@ const shootDate = (p: Photo): string => {
 const uploadDate = (p: Photo): string => dayjs(p.created_at).format('YYYY-MM-DD')
 const titleOf = (p: Photo): string => (p.description && p.description.trim()) || '我们的瞬间'
 
-const onKey = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') close()
+/* ───────────── macOS Dock 波浪悬浮计算（纯数学 O(N)，零回流） ───────────── */
+const onGridPointerMove = (event: PointerEvent) => {
+  if (
+    event.pointerType === 'touch' ||
+    layoutMode.value !== 'heart' ||
+    uiStore.effectsLevel === 'minimal' ||
+    reducedMotion.value
+  ) {
+    return
+  }
+  const el = gridRef.value
+  if (!el) return
+  if (hoverRaf) cancelAnimationFrame(hoverRaf)
+  hoverRaf = requestAnimationFrame(() => {
+    const rect = el.getBoundingClientRect()
+    hoverPointer.value = {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    }
+  })
 }
 
-/* ───────────── 共享元素过渡：点格子 → 大图从格子位置「飞」出来 ─────────────
- * View Transitions API：给被点的格子与大图里同一张图同一个 view-transition-name，
- * 浏览器会自动做位置/尺寸 morph。不支持时退化为直接切换，功能不受影响。
- * 注意：transition name 必须全局唯一，所以同一时刻只给「当前被点的格子 + 大图」命名。 */
+const onGridPointerLeave = () => {
+  if (hoverRaf) {
+    cancelAnimationFrame(hoverRaf)
+    hoverRaf = 0
+  }
+  hoverPointer.value = null
+}
+
+const waveFactor = (m: MosaicCell): number => {
+  const ptr = hoverPointer.value
+  if (!ptr || layoutMode.value !== 'heart') return 0
+  const { cell, gap } = layout.value
+  const cx = m.col * (cell + gap) + cell / 2
+  const cy = m.row * (cell + gap) + cell / 2
+  const dist = Math.hypot(ptr.x - cx, ptr.y - cy)
+  const radius = Math.max(96, cell * 2.6)
+  if (dist >= radius) return 0
+  return Math.pow(1 - dist / radius, 1.8)
+}
+
+/* ───────────── 灵动岛互动控制：散开星海 / 心动脉冲 / 随机抽回忆 ───────────── */
+const toggleConstellation = (event: MouseEvent) => {
+  const { x, y } = centerOf(event.currentTarget as Element)
+  layoutMode.value = layoutMode.value === 'heart' ? 'constellation' : 'heart'
+  hoverPointer.value = null
+  playFlip()
+  emitFx({ type: 'ripple', x, y })
+}
+
+const triggerPulse = (event: MouseEvent) => {
+  const { x, y } = centerOf(rootRef.value || (event.currentTarget as Element))
+  isPulsing.value = false
+  requestAnimationFrame(() => {
+    isPulsing.value = true
+    if (pulseTimer) clearTimeout(pulseTimer)
+    pulseTimer = setTimeout(() => {
+      isPulsing.value = false
+    }, 1500)
+  })
+  playHeart()
+  emitFx({ type: 'hearts', x, y, count: 20 })
+}
+
+const drawRandomMemory = () => {
+  if (!mosaic.value.length || isRolling.value) return
+  isRolling.value = true
+  layoutMode.value = 'heart'
+  hoverPointer.value = null
+
+  const totalSteps = 12
+  let step = 0
+  const tick = () => {
+    step += 1
+    const picked = Math.floor(Math.random() * mosaic.value.length)
+    rouletteIdx.value = picked
+    playTap()
+
+    if (step >= totalSteps) {
+      isRolling.value = false
+      const cell = mosaic.value[picked]
+      const { x, y } = centerOf(rootRef.value)
+      emitFx({ type: 'fireworks', x, y, count: 42 })
+      playCelebrate()
+      setTimeout(() => {
+        rouletteIdx.value = -1
+        if (cell) void open(cell.photo, picked)
+      }, 260)
+      return
+    }
+    const delay = 55 + step * step * 3.5
+    rouletteTimer = setTimeout(tick, delay)
+  }
+  tick()
+}
+
+/* ───────────── 共享元素过渡 & 3D 拍立得翻转灯箱 ───────────── */
 const activeCellIndex = ref(-1)
 const reducedMotion = ref(false)
-/** 灯箱盒子的宽高比（宽/高），打开时取自格子里的缩略图 */
 const lightboxAr = ref(0.75)
-/** 灯箱盒子的最终尺寸：打开瞬间就按宽高比算好，高清图没到之前也不会塌陷 */
 const lightboxBox = ref({ w: 0, h: 0 })
+const lightboxLoaded = ref(false)
 
 const measureLightboxBox = () => {
   const ar = lightboxAr.value || 0.75
-  const maxW = Math.min(window.innerWidth * 0.92, 600)
-  const maxH = window.innerHeight * 0.7
+  const maxW = Math.min(window.innerWidth * 0.9, 580)
+  const maxH = window.innerHeight * 0.66
   let w = maxW
   let h = w / ar
   if (h > maxH) {
@@ -194,12 +314,15 @@ const measureLightboxBox = () => {
   }
   lightboxBox.value = { w: Math.round(w), h: Math.round(h) }
 }
+
 const supportsViewTransition = () =>
   typeof document !== 'undefined' &&
   typeof (document as Document & { startViewTransition?: unknown }).startViewTransition === 'function'
 
 const runViewTransition = (update: () => void | Promise<void>, done?: () => void) => {
-  const doc = document as Document & { startViewTransition?: (cb: () => void | Promise<void>) => { finished: Promise<void> } }
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void | Promise<void>) => { finished: Promise<void> }
+  }
   if (reducedMotion.value || !supportsViewTransition() || !doc.startViewTransition) {
     update()
     done?.()
@@ -210,11 +333,8 @@ const runViewTransition = (update: () => void | Promise<void>, done?: () => void
 }
 
 const open = async (p: Photo, index: number) => {
-  // 先把共享元素名写到被点的格子上并等 DOM 更新完成，再启动视图过渡，
-  // 这样浏览器截取的「旧快照」里格子已经带有 view-transition-name，才能 morph。
   activeCellIndex.value = index
-  // 用格子里已经加载好的缩略图拿到宽高比，灯箱盒子在打开瞬间就有正确尺寸
-  // （高清图还在路上时也不会塌成一条线，模糊小图能按正确比例铺满）
+  isFlipped.value = false
   const cellImg = rootRef.value?.querySelectorAll<HTMLElement>('.pw-cell')[index]?.querySelector('img')
   lightboxAr.value =
     cellImg && cellImg.naturalWidth > 0 && cellImg.naturalHeight > 0
@@ -227,27 +347,103 @@ const open = async (p: Photo, index: number) => {
     await nextTick()
   })
 }
+
 const close = () => {
-  runViewTransition(async () => {
-    active.value = null
-    await nextTick()
-  }, () => {
-    activeCellIndex.value = -1
-  })
+  isFlipped.value = false
+  runViewTransition(
+    async () => {
+      active.value = null
+      await nextTick()
+    },
+    () => {
+      activeCellIndex.value = -1
+    },
+  )
 }
-/**
- * 共享元素名 photo-hero 必须全局唯一：同一时刻只给「被点的格子」或「灯箱大图」其中一个。
- * 灯箱关闭（active 为空）时名字在格子上；灯箱打开时名字在灯箱大图上。
- */
+
+const stepPhoto = (delta: number) => {
+  const list = sortedPhotos.value
+  if (!list.length || !active.value) return
+  const cur = list.findIndex((p) => p.id === active.value?.id)
+  const nextIdx = ((cur === -1 ? 0 : cur) + delta + list.length) % list.length
+  const nextPhoto = list[nextIdx]
+  if (!nextPhoto) return
+  isFlipped.value = false
+  lightboxLoaded.value = false
+  active.value = nextPhoto
+  playTap()
+}
+
+const toggleFlip = () => {
+  isFlipped.value = !isFlipped.value
+  playFlip()
+}
+
+const triggerLike = (event?: MouseEvent) => {
+  const pt = event
+    ? { x: event.clientX, y: event.clientY }
+    : centerOf(document.querySelector('.pw-lb-stage'))
+  emitFx({ type: 'hearts', x: pt.x, y: pt.y, count: 18 })
+  playHeart()
+  likePopKey.value += 1
+  showLikePop.value = true
+  if (likePopTimer) clearTimeout(likePopTimer)
+  likePopTimer = setTimeout(() => {
+    showLikePop.value = false
+  }, 680)
+}
+
+const onKey = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') close()
+  else if (e.key === 'ArrowLeft') stepPhoto(-1)
+  else if (e.key === 'ArrowRight') stepPhoto(1)
+  else if (e.key === ' ' || e.key === 'Enter') {
+    if (document.activeElement?.tagName !== 'BUTTON') toggleFlip()
+  }
+}
+
+const onTouchStart = (e: TouchEvent) => {
+  touchStartX = e.touches[0]?.clientX ?? 0
+}
+
+const onTouchEnd = (e: TouchEvent) => {
+  const endX = e.changedTouches[0]?.clientX ?? touchStartX
+  const dx = endX - touchStartX
+  if (Math.abs(dx) > 48) {
+    stepPhoto(dx < 0 ? 1 : -1)
+  }
+}
+
 const isSharedCell = (i: number) => active.value === null && i === activeCellIndex.value
-const cellStyle = (m: MosaicCell, i: number) => ({
-  gridColumn: m.col + 1,
-  gridRow: m.row + 1,
-  animationDelay: entering.value ? enterDelay(m) + 'ms' : undefined,
-  'view-transition-name': isSharedCell(i) ? 'photo-hero' : undefined,
-})
-/** 灯箱大图先用已缓存的小图即时显示，同时后台加载高清 display 图，加载完再淡入替换 */
-const lightboxLoaded = ref(false)
+
+const cellStyle = (m: MosaicCell, i: number) => {
+  const scattered = layoutMode.value === 'constellation'
+  const offset = scatterOffsets.value[i] ?? { tx: 0, ty: 0, rot: 0 }
+  const wave = waveFactor(m)
+  const isRolled = rouletteIdx.value === i
+  const delay = enterDelay(m)
+
+  const style: Record<string, string | number | undefined> = {
+    gridColumn: m.col + 1,
+    gridRow: m.row + 1,
+    '--pulse-delay': `${delay}ms`,
+    animationDelay: entering.value ? `${delay}ms` : undefined,
+    viewTransitionName: isSharedCell(i) ? 'photo-hero' : undefined,
+  }
+
+  if (scattered) {
+    style.transform = `translate3d(${offset.tx}px, ${offset.ty}px, 0) rotate(${offset.rot}deg) scale(1.08)`
+    style.zIndex = 2
+  } else if (isRolled) {
+    style.transform = 'scale(1.65)'
+    style.zIndex = 40
+  } else if (wave > 0.01) {
+    style.transform = `translate3d(0, ${(-wave * 6).toFixed(1)}px, 0) scale(${(1 + wave * 0.48).toFixed(3)})`
+    style.zIndex = Math.round(10 + wave * 25)
+  }
+  return style
+}
+
 watch(active, (val) => {
   lightboxLoaded.value = false
   if (val) {
@@ -259,12 +455,13 @@ watch(active, (val) => {
   }
 })
 
-/**
- * 收集隐藏日记关联的照片 id（含封面），用于从墙上排除。
- * 原来对 13 个标题逐个 search 串行请求，把照片墙首屏拖到 1.9–4.1s；
- * 现在复用首页 Dashboard 同一份日记列表缓存（limit=50 即 page_size=50），本地按标题过滤，
- * 通常零额外请求；若日记超过一页再并行补拉剩余页。
- */
+const activePositionLabel = computed(() => {
+  const list = sortedPhotos.value
+  if (!active.value || !list.length) return ''
+  const idx = list.findIndex((p) => p.id === active.value?.id)
+  return idx >= 0 ? `${idx + 1} / ${list.length}` : ''
+})
+
 const loadHiddenIds = async () => {
   const ids = new Set<number>()
   try {
@@ -273,9 +470,7 @@ const loadHiddenIds = async () => {
     const pages = Math.ceil((first.total || diaries.length) / 50)
     if (pages > 1) {
       const rest = await Promise.all(
-        Array.from({ length: pages - 1 }, (_, i) =>
-          getDiaries({ page_size: 50, page: i + 2 }),
-        ),
+        Array.from({ length: pages - 1 }, (_, i) => getDiaries({ page_size: 50, page: i + 2 })),
       )
       rest.forEach((r) => diaries.push(...r.diaries))
     }
@@ -296,7 +491,6 @@ const reload = async (silent = false) => {
   if (!silent) isLoading.value = true
   try {
     const [next] = await Promise.all([getAllPhotosCached(), loadHiddenIds()])
-    // 内容未变则不重排，避免缓存命中时的无谓刷新
     if (signature(next) !== signature(allPhotos.value)) {
       allPhotos.value = next
     }
@@ -325,7 +519,8 @@ const onVisibility = () => {
 
 onMounted(() => {
   reducedMotion.value =
-    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
   measure()
   ro = new ResizeObserver(() => {
     cancelAnimationFrame(raf)
@@ -342,6 +537,7 @@ onMounted(() => {
 onUnmounted(() => {
   ro?.disconnect()
   cancelAnimationFrame(raf)
+  cancelAnimationFrame(hoverRaf)
   window.removeEventListener('focus', onFocus)
   window.removeEventListener('resize', measureLightboxBox)
   document.removeEventListener('visibilitychange', onVisibility)
@@ -349,45 +545,43 @@ onUnmounted(() => {
   document.body.style.overflow = ''
   if (timer) clearInterval(timer)
   if (enterTimer) clearTimeout(enterTimer)
+  if (pulseTimer) clearTimeout(pulseTimer)
+  if (rouletteTimer) clearTimeout(rouletteTimer)
+  if (likePopTimer) clearTimeout(likePopTimer)
 })
 </script>
 
 <template>
   <section ref="rootRef" class="pw-full">
-    <!-- 背景装饰层 -->
+    <!-- 氛围层：在 vivid 模式呈现星海光环与柔和流星，refined 柔化，minimal 隐藏 -->
     <div class="pw-bg-effects" aria-hidden="true">
-      <!-- 飘动的光点（增加到60个，覆盖更大范围） -->
       <div class="pw-particles">
-        <div v-for="i in 60" :key="i" class="pw-particle" :style="{ '--delay': i * 0.2 + 's', '--duration': (12 + i * 1.5) + 's', '--x': (i * 7) % 100 + '%', '--y': (i * 11) % 100 + '%' }"></div>
+        <div
+          v-for="i in 36"
+          :key="i"
+          class="pw-particle"
+          :style="{
+            '--delay': i * 0.25 + 's',
+            '--duration': 12 + (i % 8) * 1.8 + 's',
+            '--x': (i * 17) % 100 + '%',
+            '--y': (i * 23) % 100 + '%',
+          }"
+        ></div>
       </div>
 
-      <!-- 渐变光晕（增加到8个，覆盖左右两侧） -->
       <div class="pw-glow pw-glow-1"></div>
       <div class="pw-glow pw-glow-2"></div>
-      <div class="pw-glow pw-glow-3"></div>
-      <div class="pw-glow pw-glow-4"></div>
-      <div class="pw-glow pw-glow-5"></div>
-      <div class="pw-glow pw-glow-6"></div>
-      <div class="pw-glow pw-glow-7"></div>
-      <div class="pw-glow pw-glow-8"></div>
 
-      <!-- 心形光圈 -->
       <div class="pw-heart-ring"></div>
       <div class="pw-heart-ring pw-heart-ring-2"></div>
 
-      <!-- 流星效果（增加到6条） -->
       <div class="pw-shooting-stars">
-        <div v-for="i in 6" :key="i" class="pw-shooting-star" :style="{ '--delay': i * 5 + 's', '--start-x': (i * 15) % 80 + 10 + '%' }"></div>
-      </div>
-
-      <!-- 装饰性几何图案 -->
-      <div class="pw-decorations">
-        <div v-for="i in 12" :key="i" class="pw-deco" :style="{ '--delay': i * 1.5 + 's', '--x': (i * 8.33) % 100 + '%', '--y': (i * 7) % 100 + '%' }"></div>
-      </div>
-
-      <!-- 光束效果 -->
-      <div class="pw-light-rays">
-        <div v-for="i in 8" :key="i" class="pw-ray" :style="{ '--angle': i * 45 + 'deg', '--delay': i * 2 + 's' }"></div>
+        <div
+          v-for="i in 4"
+          :key="i"
+          class="pw-shooting-star"
+          :style="{ '--delay': i * 5.5 + 's', '--start-x': ((i * 21) % 72) + 12 + '%' }"
+        ></div>
       </div>
     </div>
 
@@ -401,13 +595,27 @@ onUnmounted(() => {
       <span>{{ loadError ? '照片加载失败，稍后再试' : '还没有照片，上传后这里会拼成一颗心' }}</span>
     </div>
 
-    <div v-else class="pw-grid" :style="gridStyle" role="group" aria-label="爱心照片墙">
+    <div
+      v-else
+      ref="gridRef"
+      class="pw-grid"
+      :class="{ 'is-constellation': layoutMode === 'constellation' }"
+      :style="gridStyle"
+      role="group"
+      aria-label="互动爱心照片墙"
+      @pointermove="onGridPointerMove"
+      @pointerleave="onGridPointerLeave"
+    >
       <button
         v-for="(m, i) in mosaic"
         :key="i"
         type="button"
         class="pw-cell"
-        :class="{ 'pw-enter': entering }"
+        :class="{
+          'pw-enter': entering,
+          'pw-pulsing': isPulsing,
+          'pw-rolled': rouletteIdx === i,
+        }"
         :style="cellStyle(m, i)"
         :aria-label="`${titleOf(m.photo)}，${shootDate(m.photo)}`"
         :title="shootDate(m.photo)"
@@ -421,37 +629,107 @@ onUnmounted(() => {
       </button>
     </div>
 
+    <!-- 灵动岛浮动控制台 -->
+    <div v-if="mosaic.length" class="pw-island fx-glass-pill" role="toolbar" aria-label="照片墙互动控制">
+      <button type="button" class="pw-island-btn" @click="toggleConstellation">
+        <Sparkles :size="16" />
+        <span>{{ layoutMode === 'heart' ? '散开星海' : '聚拢成心' }}</span>
+      </button>
+      <button type="button" class="pw-island-btn" @click="triggerPulse">
+        <Heart :size="16" />
+        <span>心动脉冲</span>
+      </button>
+      <button type="button" class="pw-island-btn primary" :disabled="isRolling" @click="drawRandomMemory">
+        <Shuffle :size="16" />
+        <span>{{ isRolling ? '抽取中…' : '随机抽回忆' }}</span>
+      </button>
+    </div>
+
+    <!-- 3D 拍立得翻转故事灯箱 -->
     <Teleport to="body">
-      <div v-if="active" class="pw-lightbox" @click.self="close">
+      <div
+        v-if="active"
+        class="pw-lightbox"
+        @click.self="close"
+        @touchstart.passive="onTouchStart"
+        @touchend.passive="onTouchEnd"
+      >
         <button type="button" class="pw-lb-close" aria-label="关闭" @click="close">
           <X :size="18" />
         </button>
+
+        <button
+          v-if="sortedPhotos.length > 1"
+          type="button"
+          class="pw-lb-nav prev"
+          aria-label="上一张"
+          @click="stepPhoto(-1)"
+        >
+          <ChevronLeft :size="22" />
+        </button>
+
+        <button
+          v-if="sortedPhotos.length > 1"
+          type="button"
+          class="pw-lb-nav next"
+          aria-label="下一张"
+          @click="stepPhoto(1)"
+        >
+          <ChevronRight :size="22" />
+        </button>
+
         <figure class="pw-lb-card">
-          <div class="pw-lb-img" :style="{ width: lightboxBox.w + 'px', height: lightboxBox.h + 'px' }">
-            <!-- 先用已缓存的小图即时顶上，高清 display 图加载完再淡入 -->
-            <img
-              class="pw-lb-blur"
-              :src="wallThumbOf(active)"
-              alt=""
-              aria-hidden="true"
-            />
-            <img
-              class="pw-lb-full"
-              :class="{ 'is-ready': lightboxLoaded }"
-              :src="displayOf(active)"
-              :alt="titleOf(active)"
-              decoding="async"
-              fetchpriority="high"
-              @load="lightboxLoaded = true"
-            />
+          <div
+            class="pw-lb-stage"
+            :style="{ width: lightboxBox.w + 'px', height: lightboxBox.h + 'px' }"
+            @dblclick="triggerLike"
+          >
+            <div class="pw-lb-flipper" :class="{ flipped: isFlipped }">
+              <div class="pw-lb-face pw-lb-front">
+                <img class="pw-lb-blur" :src="wallThumbOf(active)" alt="" aria-hidden="true" />
+                <img
+                  class="pw-lb-full"
+                  :class="{ 'is-ready': lightboxLoaded }"
+                  :src="displayOf(active)"
+                  :alt="titleOf(active)"
+                  decoding="async"
+                  fetchpriority="high"
+                  @load="lightboxLoaded = true"
+                />
+              </div>
+              <div class="pw-lb-face pw-lb-back">
+                <span class="pw-stamp">LOVEZS MEMORY</span>
+                <h3>{{ titleOf(active) }}</h3>
+                <div class="pw-back-meta">
+                  <span>拍摄日期：{{ shootDate(active) }}</span>
+                  <span>上传日期：{{ uploadDate(active) }}</span>
+                  <span class="pw-back-file">{{ active.original_name }}</span>
+                </div>
+                <p class="pw-back-note">每一帧定格的光，都是我们走过的小宇宙。</p>
+              </div>
+            </div>
+
+            <div v-if="showLikePop" :key="likePopKey" class="pw-like-pop" aria-hidden="true">
+              <Heart :size="68" fill="currentColor" />
+            </div>
           </div>
+
           <figcaption>
             <span class="pw-lb-title">{{ titleOf(active) }}</span>
             <span class="pw-lb-meta">
               <span class="pw-lb-date">拍摄于 {{ shootDate(active) }}</span>
-              <span class="pw-lb-date">上传于 {{ uploadDate(active) }}</span>
+              <span v-if="activePositionLabel" class="pw-lb-count">{{ activePositionLabel }}</span>
             </span>
-            <span class="pw-lb-name">{{ active.original_name }}</span>
+            <div class="pw-lb-actions">
+              <button type="button" class="pw-lb-action-btn" @click="toggleFlip">
+                <RotateCw :size="15" />
+                <span>{{ isFlipped ? '翻回照片' : '翻转看故事' }}</span>
+              </button>
+              <button type="button" class="pw-lb-action-btn rose" @click="triggerLike">
+                <Heart :size="15" fill="currentColor" />
+                <span>喜欢</span>
+              </button>
+            </div>
           </figcaption>
         </figure>
       </div>
@@ -460,7 +738,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* 突破 page-content 的内边距与最大宽度，铺满整个内容区并占满一屏 */
 .pw-full {
   position: relative;
   left: 50%;
@@ -468,25 +745,33 @@ onUnmounted(() => {
   width: calc(100vw - var(--sidebar-w, 0px));
   min-height: 100vh;
   margin-top: calc(-1 * clamp(1rem, 2.4vw, 2rem));
+  padding-bottom: 5.5rem;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  /* 深邃渐变背景 */
   background:
-    radial-gradient(circle at 50% 42%, rgba(239, 111, 169, 0.14), transparent 58%),
-    linear-gradient(160deg, #05050b 0%, #100a18 55%, #090812 100%);
+    radial-gradient(circle at 50% 44%, var(--aurora-1), transparent 56%),
+    var(--page);
+  border-bottom: 1px solid var(--line-subtle);
 }
 
-/* 背景特效容器 */
 .pw-bg-effects {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 0;
+  transition: opacity var(--dur-slow) var(--ease-out);
 }
 
-/* 飘动的光点粒子 */
+:global([data-effects='refined']) .pw-bg-effects {
+  opacity: 0.45;
+}
+
+:global([data-effects='minimal']) .pw-bg-effects {
+  display: none;
+}
+
 .pw-particles {
   position: absolute;
   inset: 0;
@@ -494,300 +779,131 @@ onUnmounted(() => {
 
 .pw-particle {
   position: absolute;
-  width: 4px;
-  height: 4px;
-  background: radial-gradient(circle, rgba(239, 111, 169, 0.9), rgba(245, 200, 143, 0.5));
+  width: 3px;
+  height: 3px;
+  background: var(--gold);
   border-radius: 50%;
-  box-shadow: 0 0 12px rgba(239, 111, 169, 0.7);
-  animation: float var(--duration, 20s) var(--delay, 0s) infinite ease-in-out;
+  animation: pw-float var(--duration, 18s) var(--delay, 0s) infinite ease-in-out;
   left: var(--x, 50%);
   top: var(--y, 50%);
   opacity: 0;
 }
 
-@keyframes float {
+@keyframes pw-float {
   0%, 100% {
     opacity: 0;
-    transform: translate(0, 0) scale(0.5);
-  }
-  10% {
-    opacity: 0.7;
+    transform: translateY(0) scale(0.8);
   }
   50% {
-    opacity: 1;
-    transform: translate(calc(sin(var(--delay, 0) * 10) * 100px), calc(cos(var(--delay, 0) * 10) * -120px)) scale(1.5);
-  }
-  90% {
-    opacity: 0.5;
+    opacity: 0.55;
+    transform: translateY(-30px) scale(1.25);
   }
 }
 
-/* 渐变光晕动画 */
 .pw-glow {
   position: absolute;
   border-radius: 50%;
-  filter: blur(80px);
-  opacity: 0.15;
-  animation: glow-pulse 8s ease-in-out infinite;
+  filter: blur(95px);
+  opacity: 0.55;
+  animation: pw-glow-pulse 10s ease-in-out infinite;
 }
 
 .pw-glow-1 {
-  width: 450px;
-  height: 450px;
-  background: radial-gradient(circle, rgba(239, 111, 169, 0.6), transparent);
-  top: 15%;
-  left: 8%;
-  animation-delay: 0s;
+  width: 440px;
+  height: 440px;
+  background: var(--aurora-1);
+  top: 12%;
+  left: 10%;
 }
 
 .pw-glow-2 {
-  width: 380px;
-  height: 380px;
-  background: radial-gradient(circle, rgba(139, 104, 255, 0.5), transparent);
-  bottom: 20%;
-  right: 10%;
-  animation-delay: 3s;
-}
-
-.pw-glow-3 {
-  width: 420px;
-  height: 420px;
-  background: radial-gradient(circle, rgba(245, 200, 143, 0.5), transparent);
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  animation-delay: 6s;
-}
-
-.pw-glow-4 {
-  width: 350px;
-  height: 350px;
-  background: radial-gradient(circle, rgba(239, 111, 169, 0.4), transparent);
-  top: 60%;
-  left: 5%;
-  animation-delay: 2s;
-}
-
-.pw-glow-5 {
   width: 400px;
   height: 400px;
-  background: radial-gradient(circle, rgba(190, 100, 201, 0.4), transparent);
-  top: 30%;
-  right: 5%;
+  background: var(--aurora-3);
+  bottom: 16%;
+  right: 10%;
   animation-delay: 4s;
 }
 
-.pw-glow-6 {
-  width: 320px;
-  height: 320px;
-  background: radial-gradient(circle, rgba(139, 230, 189, 0.3), transparent);
-  bottom: 10%;
-  left: 15%;
-  animation-delay: 7s;
-}
-
-.pw-glow-7 {
-  width: 360px;
-  height: 360px;
-  background: radial-gradient(circle, rgba(255, 93, 108, 0.3), transparent);
-  top: 10%;
-  right: 20%;
-  animation-delay: 1s;
-}
-
-.pw-glow-8 {
-  width: 300px;
-  height: 300px;
-  background: radial-gradient(circle, rgba(239, 111, 169, 0.35), transparent);
-  bottom: 40%;
-  left: 12%;
-  animation-delay: 5s;
-}
-
-@keyframes glow-pulse {
+@keyframes pw-glow-pulse {
   0%, 100% {
-    opacity: 0.1;
+    opacity: 0.36;
     transform: scale(1);
   }
   50% {
-    opacity: 0.25;
-    transform: scale(1.2);
+    opacity: 0.72;
+    transform: scale(1.1);
   }
 }
 
-/* 心形光圈 */
 .pw-heart-ring {
   position: absolute;
-  top: 50%;
+  top: 48%;
   left: 50%;
-  width: 200px;
-  height: 200px;
+  width: min(74vmin, 560px);
+  height: min(74vmin, 560px);
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
   transform: translate(-50%, -50%);
-  animation: heart-beat 6s ease-in-out infinite;
-  opacity: 0.2;
+  opacity: 0.25;
+  animation: pw-ring-breath 6s ease-in-out infinite;
 }
 
 .pw-heart-ring-2 {
-  width: 300px;
-  height: 300px;
-  animation-delay: 3s;
-  opacity: 0.15;
-}
-
-.pw-heart-ring::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle, transparent 40%, rgba(239, 111, 169, 0.3) 42%, transparent 44%);
-  border-radius: 50%;
-  animation: ring-expand 6s ease-in-out infinite;
-}
-
-.pw-heart-ring-2::before {
+  width: min(92vmin, 720px);
+  height: min(92vmin, 720px);
+  opacity: 0.14;
   animation-delay: 3s;
 }
 
-@keyframes heart-beat {
+@keyframes pw-ring-breath {
   0%, 100% {
-    transform: translate(-50%, -50%) scale(1);
-    opacity: 0.15;
+    transform: translate(-50%, -50%) scale(0.96);
+    opacity: 0.16;
   }
   50% {
-    transform: translate(-50%, -50%) scale(1.4);
-    opacity: 0.05;
+    transform: translate(-50%, -50%) scale(1.04);
+    opacity: 0.36;
   }
 }
 
-@keyframes ring-expand {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 0.3;
-  }
-  50% {
-    transform: scale(2);
-    opacity: 0;
-  }
-}
-
-/* 流星效果 */
 .pw-shooting-stars {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+}
+
+:global([data-effects='refined']) .pw-shooting-stars,
+:global([data-effects='refined']) .pw-heart-ring {
+  display: none;
 }
 
 .pw-shooting-star {
   position: absolute;
+  top: -10px;
+  left: var(--start-x, 30%);
   width: 2px;
-  height: 2px;
-  background: rgba(245, 200, 143, 0.9);
-  border-radius: 50%;
-  box-shadow: 0 0 8px rgba(245, 200, 143, 0.8), 0 0 12px rgba(239, 111, 169, 0.6);
-  animation: shooting var(--delay, 0s) 30s infinite linear;
+  height: 76px;
+  background: linear-gradient(180deg, transparent, var(--rose-bright));
   opacity: 0;
-  top: 10%;
-  right: var(--start-x, 10%);
+  transform: rotate(35deg);
+  animation: pw-shoot 14s var(--delay, 0s) infinite ease-in;
 }
 
-.pw-shooting-star::before {
-  content: '';
-  position: absolute;
-  width: 100px;
-  height: 1px;
-  background: linear-gradient(90deg, rgba(245, 200, 143, 0.8), transparent);
-  transform: translateX(-100px);
-}
-
-@keyframes shooting {
-  0% {
+@keyframes pw-shoot {
+  0%, 88% {
     opacity: 0;
-    transform: translate(0, 0) rotate(-45deg);
+    transform: translate3d(0, 0, 0) rotate(35deg);
   }
-  3% {
-    opacity: 1;
-  }
-  6% {
-    opacity: 0;
-    transform: translate(-500px, 500px) rotate(-45deg);
+  91% {
+    opacity: 0.72;
   }
   100% {
     opacity: 0;
+    transform: translate3d(-240px, 340px, 0) rotate(35deg);
   }
 }
 
-/* 装饰性几何图案 */
-.pw-decorations {
-  position: absolute;
-  inset: 0;
-}
-
-.pw-deco {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  left: var(--x, 50%);
-  top: var(--y, 50%);
-  opacity: 0;
-  animation: deco-pulse 8s var(--delay, 0s) infinite ease-in-out;
-}
-
-.pw-deco::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: rgba(239, 111, 169, 0.4);
-  border-radius: 2px;
-  transform: rotate(45deg);
-  box-shadow: 0 0 10px rgba(239, 111, 169, 0.5);
-}
-
-@keyframes deco-pulse {
-  0%, 100% {
-    opacity: 0;
-    transform: scale(0.5) rotate(0deg);
-  }
-  50% {
-    opacity: 0.6;
-    transform: scale(1.5) rotate(180deg);
-  }
-}
-
-/* 光束效果 */
-.pw-light-rays {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 100%;
-  height: 100%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
-.pw-ray {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 2px;
-  height: 60%;
-  background: linear-gradient(to bottom, transparent, rgba(239, 111, 169, 0.15) 50%, transparent);
-  transform-origin: top center;
-  transform: translate(-50%, 0) rotate(var(--angle, 0deg));
-  opacity: 0;
-  animation: ray-spin 20s var(--delay, 0s) infinite linear;
-}
-
-@keyframes ray-spin {
-  0%, 100% {
-    opacity: 0;
-  }
-  10%, 90% {
-    opacity: 0.3;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-/* 确保内容层级高于背景 */
 .pw-grid {
   position: relative;
   display: grid;
@@ -799,20 +915,33 @@ onUnmounted(() => {
   position: relative;
   z-index: 1;
 }
+
 .pw-cell {
   position: relative;
   width: 100%;
   height: 100%;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--radius-xs, 6px);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-xs);
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-container);
   cursor: pointer;
   transition:
-    box-shadow var(--dur-base) ease,
-    border-color var(--dur-base) ease;
+    transform 460ms var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out);
+  will-change: transform;
 }
+
+.pw-grid.is-constellation .pw-cell {
+  transition:
+    transform 680ms var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out);
+  box-shadow: var(--shadow-md);
+  border-color: var(--line-strong);
+}
+
 .pw-cell :deep(img),
 .pw-cell :deep(.media-fallback) {
   position: absolute;
@@ -821,15 +950,24 @@ onUnmounted(() => {
   height: 100%;
   object-fit: cover;
 }
-/* 悬停只加漏光，不位移不放大：墙是整体，格子不该跳出来 */
+
 .pw-cell:hover,
-.pw-cell:focus-visible {
-  border-color: var(--line-strong);
-  box-shadow: 0 0 22px rgba(239, 111, 169, 0.5), var(--shadow-glow);
+.pw-cell:focus-visible,
+.pw-cell.pw-rolled {
+  outline: none;
+  border-color: var(--rose);
+  box-shadow: var(--shadow-glow);
 }
+
 .pw-cell.pw-enter {
-  animation: pw-bloom 480ms cubic-bezier(0.22, 0.61, 0.21, 1) both;
+  animation: pw-bloom 480ms var(--ease-out) both;
 }
+
+.pw-cell.pw-pulsing {
+  animation: pw-heartbeat 720ms var(--ease-out) both;
+  animation-delay: calc(var(--pulse-delay, 0ms) * 0.6);
+}
+
 @keyframes pw-bloom {
   from {
     opacity: 0;
@@ -840,44 +978,103 @@ onUnmounted(() => {
     transform: scale(1);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .pw-cell.pw-enter {
-    animation: none;
+
+@keyframes pw-heartbeat {
+  0%, 100% {
+    filter: brightness(1);
+    box-shadow: none;
   }
-  /* 禁用背景动画 */
-  .pw-particle,
-  .pw-glow,
-  .pw-heart-ring,
-  .pw-shooting-star,
-  .pw-deco,
-  .pw-ray {
-    animation: none !important;
-    opacity: 0.1 !important;
+  45% {
+    filter: brightness(1.22);
+    box-shadow: 0 0 18px var(--rose-soft);
+    border-color: var(--rose);
   }
 }
+
+/* 灵动岛浮动控制台 */
+.pw-island {
+  position: absolute;
+  bottom: max(var(--space-5), var(--safe-bottom));
+  left: 50%;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  transform: translateX(-50%);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pw-island::-webkit-scrollbar {
+  display: none;
+}
+
+.pw-island-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  background: transparent;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.pw-island-btn:hover:not(:disabled) {
+  background: var(--surface-container);
+}
+
+.pw-island-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.pw-island-btn.primary {
+  color: var(--on-accent);
+  background: var(--rose);
+  box-shadow: var(--shadow-glow);
+}
+
+.pw-island-btn.primary:hover:not(:disabled) {
+  background: var(--rose-bright);
+}
+
+.pw-island-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .pw-loading {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.9rem;
+  gap: var(--space-4);
   color: var(--ink-soft);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
+
 .pw-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.7rem;
+  gap: var(--space-3);
   color: var(--ink-muted);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   text-align: center;
-  padding: 0 1.5rem;
-}
-.pw-empty svg {
-  color: var(--rose-bright);
+  padding: 0 var(--space-6);
 }
 
-/* 放大灯箱 */
+.pw-empty svg {
+  color: var(--rose);
+}
+
+/* 3D 拍立得翻转故事灯箱 */
 .pw-lightbox {
   position: fixed;
   inset: 0;
@@ -885,39 +1082,112 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
-  background: rgba(5, 5, 11, 0.86);
-  backdrop-filter: blur(10px);
+  padding:
+    max(var(--space-6), var(--safe-top))
+    max(var(--space-6), var(--safe-right))
+    max(var(--space-6), var(--safe-bottom))
+    max(var(--space-6), var(--safe-left));
+  background: var(--lightbox-bg);
+  backdrop-filter: blur(18px);
 }
+
 .pw-lb-card {
   margin: 0;
-  max-width: min(92vw, 600px);
+  max-width: min(92vw, 640px);
   text-align: center;
 }
-/* 灯箱图容器：小图打底 + 高清图淡入，避免打开瞬间白屏/闪烁 */
-.pw-lb-img {
+
+.pw-lb-stage {
   position: relative;
-  display: flex;
-  justify-content: center;
   margin: 0 auto;
   max-width: 100%;
-  max-height: 70vh;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  border: 1px solid rgba(245, 200, 143, 0.22);
-  box-shadow: var(--shadow-lg);
-  background: rgba(255, 255, 255, 0.04);
-  /* 共享元素：View Transition 会把这个盒子从格子位置 morph 到最终尺寸 */
+  max-height: 66vh;
+  perspective: 1200px;
+  cursor: pointer;
+}
+
+.pw-lb-flipper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 620ms var(--ease-out);
   view-transition-name: photo-hero;
 }
-.pw-lb-img img {
+
+.pw-lb-flipper.flipped {
+  transform: rotateY(180deg);
+}
+
+.pw-lb-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: var(--shadow-lg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.pw-lb-front {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.pw-lb-back {
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-6);
+  background: linear-gradient(155deg, rgba(32, 26, 36, 0.96), rgba(18, 16, 22, 0.98));
+  color: #ffffff;
+  transform: rotateY(180deg);
+}
+
+.pw-stamp {
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(223, 185, 132, 0.48);
+  color: #dfb984;
+  font-size: var(--text-xs);
+  letter-spacing: 0.16em;
+}
+
+.pw-lb-back h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-2xl);
+  color: #ffffff;
+}
+
+.pw-back-meta {
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.pw-back-file {
+  word-break: break-all;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.pw-back-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: #f497b8;
+}
+
+.pw-lb-front img {
   display: block;
   max-width: 100%;
-  max-height: 70vh;
+  max-height: 66vh;
   border-radius: var(--radius-lg);
   object-fit: contain;
 }
-/* 底层：已经缓存的小图，模糊放大后作为即时占位 */
+
 .pw-lb-blur {
   position: absolute;
   inset: 0;
@@ -928,64 +1198,159 @@ onUnmounted(() => {
   transform: scale(1.08);
   opacity: 0.85;
 }
-/* 上层：高清 display 图，加载完成后淡入 */
+
 .pw-lb-full {
   position: relative;
   z-index: 1;
   opacity: 0;
-  transition: opacity 420ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: opacity 420ms var(--ease-out);
 }
+
 .pw-lb-full.is-ready {
   opacity: 1;
 }
+
+.pw-like-pop {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  color: #f497b8;
+  pointer-events: none;
+  animation: pw-like-pop-kf 680ms var(--ease-out) both;
+}
+
+@keyframes pw-like-pop-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45) translateY(-18px);
+  }
+}
+
 .pw-lb-title {
   display: block;
-  margin-top: 0.9rem;
+  margin-top: var(--space-4);
   font-family: var(--font-serif);
-  font-size: 1.05rem;
-  color: var(--ink);
+  font-size: var(--text-lg);
+  color: #ffffff;
 }
+
 .pw-lb-meta {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 0.3rem 1rem;
-  margin-top: 0.3rem;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-1);
 }
+
 .pw-lb-date {
-  font-size: 0.8rem;
-  color: var(--gold);
+  font-size: var(--text-xs);
+  color: #dfb984;
 }
-.pw-lb-name {
-  display: block;
-  margin-top: 0.25rem;
-  font-size: 0.7rem;
-  color: var(--ink-dim);
-  word-break: break-all;
+
+.pw-lb-count {
+  font-size: var(--text-xs);
+  color: rgba(255, 255, 255, 0.65);
 }
-.pw-lb-close {
+
+.pw-lb-actions {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.pw-lb-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.pw-lb-action-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.pw-lb-action-btn.rose {
+  border-color: rgba(244, 151, 184, 0.45);
+  color: #ffd6e4;
+}
+
+.pw-lb-close,
+.pw-lb-nav {
   position: absolute;
-  top: 1.1rem;
-  right: 1.2rem;
-  width: 40px;
-  height: 40px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--ink);
-  transition: background var(--dur-base) ease, border-color var(--dur-base) ease;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  transition: background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
 }
-.pw-lb-close:hover {
-  background: rgba(240, 120, 182, 0.2);
-  border-color: var(--line-strong);
+
+.pw-lb-close {
+  top: max(var(--space-4), var(--safe-top));
+  right: max(var(--space-4), var(--safe-right));
+}
+
+.pw-lb-nav {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.pw-lb-nav.prev {
+  left: max(var(--space-4), var(--safe-left));
+}
+
+.pw-lb-nav.next {
+  right: max(var(--space-4), var(--safe-right));
+}
+
+.pw-lb-close:hover,
+.pw-lb-nav:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pw-cell.pw-enter,
+  .pw-cell.pw-pulsing,
+  .pw-particle,
+  .pw-glow,
+  .pw-heart-ring,
+  .pw-shooting-star {
+    animation: none !important;
+  }
 }
 
 @media (max-width: 767px) {
   .pw-full {
-    min-height: calc(100vh - 56px);
-    margin-top: -1rem;
+    min-height: calc(100vh - var(--topbar-h));
+    margin-top: calc(-1 * var(--space-4));
+  }
+
+  .pw-island-btn {
+    padding: 0 var(--space-3);
   }
 }
 </style>

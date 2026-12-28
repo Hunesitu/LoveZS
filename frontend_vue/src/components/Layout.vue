@@ -11,7 +11,9 @@ import {
   Home,
   LogOut,
   Menu,
+  Moon,
   Settings,
+  Sun,
   User,
   X,
 } from 'lucide-vue-next'
@@ -38,6 +40,8 @@ const menuItems = [
 
 const currentRouteName = computed(() => route.name as string)
 const isFavoritesView = computed(() => route.name === 'diaries' && route.query.favorites === 'true')
+const isDark = computed(() => uiStore.resolvedTheme === 'dark')
+const themeActionLabel = computed(() => (isDark.value ? '切换到浅色模式' : '切换到深色模式'))
 const isMobile = ref(window.innerWidth < 768)
 const showUserMenu = ref(false)
 
@@ -96,7 +100,7 @@ const handleLogout = async () => {
           <span class="logo-text">LoveZS</span>
         </RouterLink>
         <button v-if="isMobile" class="icon-btn" type="button" aria-label="关闭菜单" @click="uiStore.closeSidebar">
-          <X :size="22" />
+          <X :size="20" />
         </button>
       </div>
 
@@ -119,6 +123,17 @@ const handleLogout = async () => {
       </nav>
 
       <div class="sidebar-footer">
+        <button
+          type="button"
+          class="theme-row-btn"
+          :aria-label="themeActionLabel"
+          @click="uiStore.toggleTheme($event)"
+        >
+          <Sun v-if="isDark" :size="18" />
+          <Moon v-else :size="18" />
+          <span class="nav-label">{{ isDark ? '切换奶油暖白' : '切换深邃星海' }}</span>
+        </button>
+
         <button class="user-info" type="button" @click="showUserMenu = !showUserMenu">
           <span class="user-avatar">
             <User :size="17" />
@@ -142,9 +157,18 @@ const handleLogout = async () => {
     <main class="main-content">
       <header v-if="isMobile" class="top-bar">
         <button class="icon-btn" type="button" aria-label="打开菜单" @click="uiStore.toggleSidebar">
-          <Menu :size="22" />
+          <Menu :size="20" />
         </button>
         <div class="top-bar-title">{{ route.meta?.title || 'LoveZS' }}</div>
+        <button
+          class="icon-btn top-bar-theme"
+          type="button"
+          :aria-label="themeActionLabel"
+          @click="uiStore.toggleTheme($event)"
+        >
+          <Sun v-if="isDark" :size="19" />
+          <Moon v-else :size="19" />
+        </button>
       </header>
 
       <div class="page-content">
@@ -171,53 +195,41 @@ const handleLogout = async () => {
   flex-direction: column;
   width: var(--sidebar-collapsed-w);
   overflow: hidden;
-  background:
-    linear-gradient(180deg, rgba(12, 9, 18, 0.98), rgba(7, 7, 13, 0.98)),
-    radial-gradient(circle at 100% 6%, rgba(245, 200, 143, 0.12), transparent 36%),
-    radial-gradient(circle at 0% 32%, rgba(239, 111, 169, 0.12), transparent 38%);
-  border-right: 1px solid rgba(245, 200, 143, 0.12);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04), 18px 0 54px rgba(0, 0, 0, 0.26);
-  backdrop-filter: blur(18px);
-  transition: width var(--dur-slow) ease, box-shadow var(--dur-slow) ease;
+  background: var(--panel-glass);
+  border-right: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(24px) saturate(180%);
+  transition:
+    width var(--dur-slow) var(--ease-out),
+    box-shadow var(--dur-slow) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
 }
 
 .sidebar:hover,
 .sidebar:focus-within {
   width: var(--sidebar-expanded-w);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04), 26px 0 70px rgba(0, 0, 0, 0.36);
-}
-
-.sidebar::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(180deg, transparent, rgba(245, 200, 143, 0.06) 52%, transparent),
-    radial-gradient(1px 1px at 24% 18%, rgba(255,255,255,.5), transparent 2px),
-    radial-gradient(1px 1px at 82% 42%, rgba(255,154,200,.42), transparent 2px);
-  opacity: 0.55;
+  box-shadow: var(--shadow-lg);
 }
 
 .sidebar-header {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 112px;
+  min-height: 88px;
   width: var(--sidebar-expanded-w);
-  padding: 34px 18px 22px;
+  padding: var(--space-6) 18px var(--space-4);
 }
 
 .logo {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   min-width: 180px;
-  color: #fff;
-  font-size: 17px;
-  font-weight: 800;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .heart-mark {
@@ -227,10 +239,10 @@ const handleLogout = async () => {
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
-  color: #fff;
-  background: radial-gradient(circle at 36% 30%, #ffe2ef 0 20%, #ff7cb7 45%, #ee4fa1 100%);
-  box-shadow: 0 0 24px rgba(255, 124, 183, 0.55);
+  border-radius: var(--radius-pill);
+  color: var(--on-accent);
+  background: var(--rose);
+  box-shadow: var(--shadow-glow);
 }
 
 .logo-text,
@@ -238,7 +250,7 @@ const handleLogout = async () => {
 .sidebar-footer {
   opacity: 0;
   transform: translateX(-8px);
-  transition: opacity var(--dur-base) ease, transform var(--dur-base) ease;
+  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
 }
 
 .sidebar:hover .logo-text,
@@ -257,29 +269,32 @@ const handleLogout = async () => {
 }
 
 .sidebar-nav {
-  position: relative;
-  z-index: 1;
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-1);
   width: var(--sidebar-expanded-w);
-  padding: 8px 20px;
+  padding: var(--space-2) var(--space-4);
 }
 
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-3);
   width: 100%;
-  min-height: 54px;
-  padding: 0 16px;
+  min-height: 48px;
+  padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: #d8d0e5;
+  border-radius: var(--radius-pill);
+  color: var(--ink-soft);
   background: transparent;
+  font-size: var(--text-sm);
+  font-weight: 500;
   text-align: left;
-  transition: transform var(--dur-base) ease, background var(--dur-base) ease, border-color var(--dur-base) ease, color var(--dur-base) ease;
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
 }
 
 .nav-item svg {
@@ -288,20 +303,15 @@ const handleLogout = async () => {
 
 .nav-item:hover,
 .nav-item:focus-visible {
-  color: #fff;
-  background: rgba(245, 200, 143, 0.08);
+  color: var(--ink);
+  background: var(--surface-container);
   outline: none;
-  transform: translateX(3px);
 }
 
 .nav-item.active {
-  color: var(--rose-bright);
-  border-color: rgba(245, 200, 143, 0.14);
-  background:
-    linear-gradient(90deg, rgba(93, 33, 59, 0.66), rgba(37, 26, 55, 0.4)),
-    radial-gradient(circle at 100% 50%, rgba(245, 200, 143, 0.12), transparent 38%);
-  box-shadow: inset 0 0 0 1px rgba(255, 143, 200, 0.06), 0 10px 24px rgba(0, 0, 0, 0.18);
-  font-weight: 700;
+  color: var(--rose-on-container);
+  background: var(--rose-container);
+  font-weight: 600;
 }
 
 .badge,
@@ -314,36 +324,64 @@ const handleLogout = async () => {
   height: 20px;
   padding: 0 6px;
   border-radius: var(--radius-pill);
-  color: #fff;
+  color: var(--on-accent);
   background: var(--rose);
   font-size: 0.7rem;
-  font-weight: 800;
+  font-weight: 700;
   text-align: center;
   line-height: 20px;
-  box-shadow: 0 0 14px rgba(240, 120, 182, 0.45);
 }
 
 .sidebar-footer {
   position: relative;
-  z-index: 1;
+  display: grid;
+  gap: var(--space-2);
   width: var(--sidebar-expanded-w);
-  padding: 1rem 20px 1.5rem;
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  border-top: 1px solid var(--line-subtle);
+}
+
+.theme-row-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--ink-soft);
+  background: var(--surface-low);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition:
+    color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out);
+}
+
+.theme-row-btn:hover {
+  color: var(--rose-bright);
+  border-color: var(--line-strong);
+  background: var(--surface-container);
 }
 
 .user-info {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   width: 100%;
-  padding: 0.5rem;
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid transparent;
-  border-radius: 10px;
-  color: #fff;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
   background: transparent;
+  transition: background-color var(--dur-base) var(--ease-out);
 }
 
 .user-info:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-container);
 }
 
 .user-avatar {
@@ -351,11 +389,11 @@ const handleLogout = async () => {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 50%;
-  background: linear-gradient(135deg, #f8c7d6, #5b6a9f);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  color: var(--rose-on-container);
+  background: var(--rose-container);
 }
 
 .user-details {
@@ -366,31 +404,32 @@ const handleLogout = async () => {
 
 .user-name {
   overflow: hidden;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .user-email {
   overflow: hidden;
-  color: #8b8498;
-  font-size: 11px;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .user-menu {
   position: absolute;
-  right: 20px;
-  bottom: calc(100% - 0.5rem);
-  left: 20px;
+  right: var(--space-4);
+  bottom: calc(100% + var(--space-2));
+  left: var(--space-4);
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: rgba(18, 16, 36, 0.96);
+  background: var(--panel-strong);
   box-shadow: var(--shadow-md);
+  backdrop-filter: blur(20px);
 }
 
 .logout-btn {
@@ -403,11 +442,13 @@ const handleLogout = async () => {
   border: 0;
   color: var(--ink-soft);
   background: transparent;
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .logout-btn:hover {
-  color: var(--rose-bright);
-  background: rgba(240, 120, 182, 0.12);
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .main-content {
@@ -434,46 +475,56 @@ const handleLogout = async () => {
   gap: var(--space-3);
   min-height: calc(var(--topbar-h) + var(--safe-top));
   padding: var(--safe-top) max(var(--space-4), var(--safe-right)) 0 max(var(--space-4), var(--safe-left));
-  border-bottom: 1px solid rgba(245, 200, 143, 0.12);
-  background: rgba(7, 7, 13, 0.86);
-  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-glass);
+  backdrop-filter: blur(24px) saturate(180%);
 }
 
 .top-bar-title {
-  color: #fff;
-  font-weight: 700;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.top-bar-theme {
+  margin-left: auto;
 }
 
 .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   width: var(--touch-min);
   height: var(--touch-min);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   color: var(--ink-soft);
-  background: rgba(255, 255, 255, 0.06);
-  transition: transform var(--dur-base) ease, color var(--dur-base) ease, border-color var(--dur-base) ease, background var(--dur-base) ease;
+  background: var(--surface-low);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
 }
 
 .icon-btn:hover {
   color: var(--rose-bright);
   border-color: var(--line-strong);
-  background: rgba(240, 120, 182, 0.14);
-  transform: translateY(-1px);
+  background: var(--surface-container);
 }
 
 .sidebar-overlay {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(0, 0, 0, 0.58);
-  backdrop-filter: blur(3px);
+  background: var(--scrim);
+  backdrop-filter: blur(4px);
 }
 
 @media (max-width: 767px) {
@@ -485,13 +536,13 @@ const handleLogout = async () => {
     width: min(86vw, 312px);
     padding-bottom: var(--safe-bottom);
     transform: translateX(-100%);
-    transition: transform var(--dur-slow) ease;
+    transition: transform var(--dur-slow) var(--ease-out);
   }
 
   .sidebar:hover,
   .sidebar:focus-within {
     width: min(86vw, 312px);
-    box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04), 18px 0 54px rgba(0, 0, 0, 0.26);
+    box-shadow: var(--shadow-lg);
   }
 
   .sidebar.open {

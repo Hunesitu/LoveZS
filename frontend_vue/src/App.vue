@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
+import AmbientCanvas from '@/components/AmbientCanvas.vue'
 import { useUiStore } from '@/stores/ui'
 
 const uiStore = useUiStore()
 </script>
 
 <template>
-  <RouterView />
+  <AmbientCanvas />
+
+  <div class="app-view-layer">
+    <RouterView />
+  </div>
 
   <Transition name="slide-up">
-    <div v-if="uiStore.toast.show" class="toast" :class="uiStore.toast.type">
+    <div v-if="uiStore.toast.show" class="toast" :class="uiStore.toast.type" role="status" aria-live="polite">
       <span>{{ uiStore.toast.message }}</span>
       <button class="toast-close" type="button" aria-label="关闭通知" @click="uiStore.hideToast">×</button>
     </div>
@@ -17,10 +22,15 @@ const uiStore = useUiStore()
 </template>
 
 <style>
+.app-view-layer {
+  position: relative;
+  z-index: 1;
+}
+
 .toast {
   position: fixed;
-  right: 1.5rem;
-  bottom: 1.5rem;
+  right: var(--space-6);
+  bottom: var(--space-6);
   z-index: 9999;
   display: flex;
   align-items: center;
@@ -31,31 +41,32 @@ const uiStore = useUiStore()
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   color: var(--ink);
-  background: rgba(18, 16, 36, 0.94);
+  background: var(--panel-strong);
   box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(18px);
+  backdrop-filter: blur(24px) saturate(180%);
 }
 
 .toast.success {
-  border-color: rgba(139, 230, 189, 0.45);
+  border-color: var(--success);
 }
 
 .toast.error {
-  border-color: rgba(255, 127, 154, 0.55);
+  border-color: var(--danger);
 }
 
 .toast.info {
-  border-color: rgba(159, 200, 255, 0.45);
+  border-color: var(--info);
 }
 
 .toast.warning {
-  border-color: rgba(245, 200, 143, 0.5);
+  border-color: var(--warning);
 }
 
 .toast-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   width: var(--touch-min);
   height: var(--touch-min);
   margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
@@ -63,14 +74,16 @@ const uiStore = useUiStore()
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   color: var(--ink-soft);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-low);
   font-size: var(--text-xl);
   line-height: 1;
+  transition: color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out);
 }
 
 .toast-close:hover {
   color: var(--rose-bright);
   border-color: var(--line-strong);
+  background: var(--surface-container);
 }
 
 @media (max-width: 767px) {

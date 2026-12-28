@@ -1,36 +1,13 @@
-# LoveZS Visual Audit Checklist
+# LoveZS v4.0 Interactive Dual-Theme Audit Checklist
 
-Inspect rendered screenshots at **Desktop (`1440 × 900`)** and **Mobile (`390 × 844`)** against every item below before approving a frontend change.
-
-## 1. Layout & Alignment
-- Top-to-bottom, leading-to-trailing reading order puts primary context and actions first.
-- Related elements share crisp left/center alignment; indentation only signals subordination.
-- Cards inside a grid row align cleanly with consistent `--space-*` gutters.
-- Extra-large widths stay centered inside `--container-max: 1480px` (narrow pages inside `--container-narrow: 920px`).
-
-## 2. Whitespace & Grouping Rhythm
-- Intra-component spacing (`4–8px`) < inter-component spacing (`12–24px`) < section gaps (`32–64px`).
-- Mobile outer padding is at least `16px` (`--space-4`); no text or card edge touches viewport borders.
-- Related items feel grouped through proximity; explicit `--line` borders are used sparingly.
-
-## 3. Typography & Visual Hierarchy
-- Display headings use serif `--font-serif`; body/UI controls use `--font-sans`.
-- Kicker (`.romance-kicker`) → heading → subtitle → body → secondary meta form a clear hierarchy.
-- Body text contrast is comfortably legible against dark surfaces (`--ink` / `--ink-soft`).
-- No orphan wrapping on short button labels or cramped multi-line titles on mobile.
-
-## 4. Touch Targets & Safe Area (Apple HIG)
-- Primary buttons, inputs, selects, icon buttons, toast close buttons, and logout controls measure **`>= 44px`** tall (and `>= 44px` wide for icon-only buttons).
-- Fixed top bars, bottom toasts, drawers, and modals respect `--safe-top`, `--safe-right`, `--safe-bottom`, `--safe-left`.
-- Interactive states show clear focus rings (`--shadow-focus`) and hover contrast.
-
-## 5. Brand Identity ("Projection Room / 暗夜放映厅")
-- Dark cinema canvas (`#05050b`) with restrained top-right rose glow and champagne-gold accents.
-- No stray light-theme backgrounds, generic admin tables, or conflicting Ant/Carbon/Fluent chrome.
-- Motion feels gentle and respects `prefers-reduced-motion: reduce`.
-
-## 6. Overflow, Assets & Runtime Health
-- `document.documentElement.scrollWidth <= window.innerWidth` at both `1440×900` and `390×844`.
-- Self-hosted fonts (`Cormorant Garamond` / `Inter`) load without external Google Fonts errors.
-- Images preserve aspect ratio (no stretching or harsh clipping) and use appropriate media variants.
-- Zero unexpected JavaScript console errors or broken static asset requests.
+- [ ] `npm run check:design` exits `0` (shared including `--font-num`, dark, light tokens including `--aurora-1..3`, `--specular-highlight`, `--glass-rim` synced; zero-FOUC `lovezs_theme` & `lovezs_effects` scripts present; `0` legacy breakpoints).
+- [ ] `npm run build` (`vue-tsc -b && vite build`) exits `0` with zero TypeScript errors.
+- [ ] Unparameterized `/login` boots with `data-theme="dark"`, `theme-color="#0b0b0e"`, and `data-effects="vivid"`, with sound locked off (`false`).
+- [ ] `.auth-fx-dock` is absent (`count === 0`) on both `/login` and `/register`.
+- [ ] `AmbientCanvas` layers (`canvas.ambient-bg-canvas` and `canvas.ambient-fx-canvas`) are mounted.
+- [ ] Numeric displays across `Dashboard.vue`, `Countdowns.vue`, and `Games.vue` use `--font-num` with `tabular-nums lining-nums`.
+- [ ] Desktop (`1440×900`) & Mobile (`390×844`) on `/login` and `/register` have:
+  - All inputs, password toggles, submit buttons, and link buttons `>= 44px` height
+  - Zero horizontal overflow (`scrollWidth <= innerWidth`)
+  - Zero console errors or unexpected failed requests
+- [ ] `prefers-reduced-motion: reduce` and `data-effects="minimal"` disable `AmbientCanvas` loop and `v-tilt`.

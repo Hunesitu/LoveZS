@@ -1,10 +1,51 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark" data-effects="vivid">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0b0e" />
     <title>LoveZs · 记录我们的时光</title>
+    <script>
+      (function () {
+        try {
+          var params = new URLSearchParams(window.location.search)
+          var queryTheme = params.get('theme')
+          var saved = localStorage.getItem('lovezs_theme')
+          var mode =
+            queryTheme === 'light' || queryTheme === 'dark'
+              ? queryTheme
+              : saved === 'light' || saved === 'dark' || saved === 'system'
+                ? saved
+                : 'dark'
+          var resolved =
+            mode === 'system'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : mode
+          document.documentElement.dataset.theme = resolved
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) {
+            meta.setAttribute('content', resolved === 'dark' ? '#0b0b0e' : '#fbf9f6')
+          }
+
+          var savedEffects = localStorage.getItem('lovezs_effects')
+          var prefersReduced =
+            window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          var effects =
+            savedEffects === 'vivid' || savedEffects === 'refined' || savedEffects === 'minimal'
+              ? savedEffects
+              : prefersReduced
+                ? 'minimal'
+                : 'vivid'
+          document.documentElement.dataset.effects = effects
+        } catch (e) {
+          document.documentElement.dataset.theme = 'dark'
+          document.documentElement.dataset.effects = 'refined'
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

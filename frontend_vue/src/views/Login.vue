@@ -5,6 +5,7 @@ import { Heart, LogIn } from 'lucide-vue-next'
 import { useUserStore } from '@/stores/user'
 import { useUiStore } from '@/stores/ui'
 import { login } from '@/api/auth'
+import { emitFx } from '@/utils/fxBus'
 import type { LoginRequest } from '@/types'
 
 const router = useRouter()
@@ -35,6 +36,7 @@ const handleLogin = async () => {
     const response = await login(formData.value)
     if (response.success && response.data) {
       userStore.login(response.data.token, response.data.user)
+      emitFx({ type: 'hearts', x: window.innerWidth / 2, y: window.innerHeight / 2, count: 24 })
       uiStore.showToast('登录成功', 'success')
       const redirect = router.currentRoute.value.query.redirect as string
       router.push(redirect || '/')
@@ -50,13 +52,13 @@ const handleLogin = async () => {
 
 <template>
   <main class="auth-page">
-    <section class="auth-card">
+    <section v-tilt="4" class="auth-card">
       <div class="auth-header">
         <span class="brand-mark"><Heart :size="20" fill="currentColor" /></span>
         <div class="logo">LoveZs</div>
-        <p class="romance-kicker">Private Premiere</p>
+        <p class="romance-kicker">Private Journal</p>
         <h1>欢迎回来</h1>
-        <p>今晚的放映即将开始，<br />登录回到你们的回忆空间。</p>
+        <p class="auth-subtitle">我们的私人空间已就绪，<br />登录继续翻阅点滴回忆。</p>
       </div>
 
       <form class="auth-form" @submit.prevent="handleLogin">
@@ -95,84 +97,85 @@ const handleLogin = async () => {
   display: grid;
   min-height: 100vh;
   place-items: center;
-  padding: 1.5rem;
-  overflow: hidden;
-}
-
-.auth-page::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 20% 18%, rgba(255, 154, 200, 0.18), transparent 26%),
-    radial-gradient(circle at 82% 22%, rgba(245, 200, 143, 0.12), transparent 28%),
-    linear-gradient(135deg, rgba(5, 5, 11, 0.2), rgba(42, 18, 42, 0.28));
-  animation: filmDrift 9s ease-in-out infinite alternate;
+  padding:
+    max(var(--space-6), var(--safe-top))
+    max(var(--space-6), var(--safe-right))
+    max(var(--space-6), var(--safe-bottom))
+    max(var(--space-6), var(--safe-left));
+  overflow-x: clip;
 }
 
 .auth-card {
   position: relative;
   width: min(100%, 420px);
-  padding: 2.4rem;
-  border: 1px solid rgba(245, 200, 143, 0.16);
+  padding: var(--space-10) var(--space-8);
+  border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  background:
-    linear-gradient(135deg, rgba(28, 18, 38, 0.92), rgba(7, 7, 13, 0.92)),
-    radial-gradient(circle at 50% 0%, rgba(245, 200, 143, 0.15), transparent 42%);
-  box-shadow: var(--shadow-lg), var(--shadow-glow);
-  backdrop-filter: blur(20px);
-  animation: revealIn 520ms ease both;
+  background: var(--surface-lowest);
+  box-shadow: var(--shadow-lg);
+  animation: revealIn var(--dur-reveal) var(--ease-out) both;
+}
+
+[data-theme='dark'] .auth-card {
+  background: var(--panel);
+  backdrop-filter: blur(24px) saturate(180%);
 }
 
 .auth-header {
-  margin-bottom: 2rem;
+  margin-bottom: var(--space-8);
   text-align: center;
 }
 
 .brand-mark {
   display: inline-grid;
-  width: 42px;
-  height: 42px;
-  margin-bottom: 0.8rem;
+  width: 44px;
+  height: 44px;
+  margin-bottom: var(--space-3);
   place-items: center;
-  border-radius: 50%;
-  color: #fff;
-  background: radial-gradient(circle at 36% 30%, #ffe2ef 0 20%, #ff7cb7 45%, #ee4fa1 100%);
+  border-radius: var(--radius-pill);
+  color: var(--on-accent);
+  background: var(--rose);
   box-shadow: var(--shadow-glow);
 }
 
 .logo {
-  color: #fff;
-  font-size: 1.35rem;
-  font-weight: 900;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .auth-header h1 {
-  margin: 0.75rem 0 0.45rem;
+  margin: var(--space-3) 0 var(--space-2);
   color: var(--ink);
   font-family: var(--font-serif);
-  font-size: 1.7rem;
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: var(--leading-tight);
 }
 
 .auth-header .romance-kicker {
   justify-content: center;
-  margin-top: var(--space-3);
+  margin: var(--space-3) 0 0;
 }
 
 .auth-header .romance-kicker::after {
   content: '';
-  width: 28px;
+  width: 24px;
   height: 1px;
-  background: linear-gradient(270deg, var(--gold), transparent);
+  background: var(--gold);
+  opacity: 0.55;
 }
 
-.auth-header p,
+.auth-subtitle,
 .auth-link {
   margin: 0;
   color: var(--ink-soft);
 }
 
-.auth-header p {
+.auth-subtitle {
+  font-size: var(--text-sm);
   line-height: var(--leading-normal);
   text-wrap: balance;
 }
@@ -201,11 +204,15 @@ const handleLogin = async () => {
   min-height: var(--touch-min);
   padding: 0 var(--space-2);
   border: 0;
-  color: var(--rose-bright);
+  color: var(--rose);
   background: transparent;
   font-size: var(--text-xs);
-  font-weight: 800;
+  font-weight: 600;
   transform: translateY(-50%);
+}
+
+.toggle-password:hover {
+  color: var(--rose-bright);
 }
 
 .auth-submit {
@@ -225,8 +232,18 @@ const handleLogin = async () => {
   min-height: var(--touch-min);
   padding: 0 var(--space-2);
   border: 0;
-  color: var(--rose-bright);
+  color: var(--rose);
   background: transparent;
-  font-weight: 800;
+  font-weight: 600;
+}
+
+.auth-link button:hover {
+  color: var(--rose-bright);
+}
+
+@media (max-width: 599px) {
+  .auth-card {
+    padding: var(--space-8) var(--space-6);
+  }
 }
 </style>

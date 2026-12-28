@@ -8,16 +8,21 @@ import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
 import { getMediaUrl, isVideo } from '@/utils/media'
-import { MOOD_EMOJIS, MOOD_LABELS, type Diary, type Mood, type Photo } from '@/types'
+import { centerOf, emitFx } from '@/utils/fxBus'
+import { playHeart } from '@/utils/sound'
+import { MOOD_EMOJIS, MOOD_LABELS, type Diary, type Mood } from '@/types'
 
 const uiStore = useUiStore()
 const userStore = useUserStore()
 const route = useRoute()
 const { diaries, isLoading, loadDiaries, deleteDiary } = useDiaries()
 
+const validMoods = new Set<string>(Object.keys(MOOD_LABELS))
+const initialMood = typeof route.query.mood === 'string' && validMoods.has(route.query.mood) ? route.query.mood : ''
+
 const searchTerm = ref('')
 const selectedCategory = ref('')
-const selectedMood = ref('')
+const selectedMood = ref(initialMood)
 const categories = ref<string[]>([])
 const isFavoritesView = computed(() => route.query.favorites === 'true')
 
@@ -90,6 +95,14 @@ const handleToggleFavorite = async (diary: Diary, event: Event) => {
   event.stopPropagation()
   const previous = diary.is_favorited
   diary.is_favorited = !previous
+  if (diary.is_favorited) {
+    const pt =
+      event instanceof MouseEvent
+        ? { x: event.clientX, y: event.clientY }
+        : centerOf(event.currentTarget as Element)
+    emitFx({ type: 'hearts', x: pt.x, y: pt.y, count: 14 })
+    playHeart()
+  }
   try {
     if (diary.is_favorited) await favoriteDiary(diary.id)
     else await unfavoriteDiary(diary.id)
@@ -111,6 +124,12 @@ const stripMarkdown = (content: string, maxLength = 110) =>
 
 onMounted(refreshData)
 watch(isFavoritesView, refreshData)
+watch(
+  () => route.query.mood,
+  (next) => {
+    selectedMood.value = typeof next === 'string' && validMoods.has(next) ? next : ''
+  },
+)
 </script>
 
 <template>
@@ -155,6 +174,7 @@ watch(isFavoritesView, refreshData)
       <RouterLink
         v-for="diary in filteredDiaries"
         :key="diary.id"
+        v-tilt="4"
         :to="`/diaries/${diary.id}`"
         class="diary-card cinematic-card"
       >
@@ -320,7 +340,7 @@ watch(isFavoritesView, refreshData)
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  background: rgba(32, 27, 50, 0.9);
+  background: var(--surface-container);
 }
 
 .cover-image,
@@ -331,7 +351,7 @@ watch(isFavoritesView, refreshData)
 
 .cover-image {
   object-fit: cover;
-  transition: transform var(--dur-slow) ease;
+  transition: transform var(--dur-slow) var(--ease-out);
 }
 
 .diary-card:hover .cover-image {
@@ -341,22 +361,22 @@ watch(isFavoritesView, refreshData)
 .cover-fallback {
   display: grid;
   place-items: center;
-  color: rgba(255, 143, 200, 0.7);
+  color: var(--rose);
   background:
-    radial-gradient(circle at center, rgba(245, 200, 143, 0.18), transparent 48%),
-    radial-gradient(circle at 72% 20%, rgba(240, 120, 182, 0.22), transparent 36%),
-    linear-gradient(135deg, rgba(46, 28, 55, 0.95), rgba(8, 8, 14, 0.98));
+    radial-gradient(circle at center, var(--gold-soft), transparent 52%),
+    radial-gradient(circle at 72% 20%, var(--rose-soft), transparent 40%),
+    var(--surface-container);
 }
 
 .card-content {
-  padding: 1rem;
+  padding: var(--space-4);
 }
 
 .card-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .header-left {
@@ -381,19 +401,20 @@ watch(isFavoritesView, refreshData)
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 1rem;
-  font-weight: 800;
+  font-size: var(--text-base);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .inline-badge {
   flex: 0 0 auto;
-  padding: 0.1rem 0.35rem;
-  border-radius: 999px;
-  color: var(--rose-bright);
-  background: rgba(240, 120, 182, 0.14);
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-pill);
+  color: var(--rose-on-container);
+  background: var(--rose-container);
   font-size: 0.68rem;
+  font-weight: 600;
 }
 
 .diary-date,
@@ -404,34 +425,34 @@ watch(isFavoritesView, refreshData)
 
 .diary-date {
   margin: 0.2rem 0 0;
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
 }
 
 .header-actions {
   display: flex;
   flex-shrink: 0;
-  gap: 0.3rem;
+  gap: var(--space-1);
 }
 
 .action-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   border: 1px solid transparent;
   color: var(--ink-muted);
   background: transparent;
 }
 
 .favorite-btn.favorited {
-  color: var(--rose-bright);
+  color: var(--rose);
 }
 
 .action-btn:hover {
   color: var(--rose-bright);
   border-color: var(--line);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-container);
 }
 
 .action-btn.danger:hover {
@@ -439,7 +460,7 @@ watch(isFavoritesView, refreshData)
 }
 
 .pinned {
-  color: var(--rose-bright);
+  color: var(--rose);
   transform: rotate(45deg);
 }
 

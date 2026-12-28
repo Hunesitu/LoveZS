@@ -5,16 +5,19 @@
  * 不改动后端契约。移动端按 12 列 → 6 列 → 单列重排。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { ArrowRight, CalendarHeart, Film, Heart, Images, Plus, Sparkles } from 'lucide-vue-next'
 import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import { useDiaries } from '@/composables/useDiaries'
 import { useCountdowns } from '@/composables/useCountdowns'
+import { useUiStore } from '@/stores/ui'
 import { api } from '@/api/client'
 import { getPhotos } from '@/api/photo'
 import { getMediaUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
 import { createCenturyMilestone } from '@/utils/milestones'
+import { centerOf, emitFx } from '@/utils/fxBus'
+import { playCelebrate, playFlip, playHeart, playTap } from '@/utils/sound'
 import MediaImage from '@/components/MediaImage.vue'
 import PhotoWall from '@/components/PhotoWall.vue'
 import { MOOD_EMOJIS, MOOD_LABELS, type Diary, type Mood, type Photo } from '@/types'
@@ -22,27 +25,39 @@ import { MOOD_EMOJIS, MOOD_LABELS, type Diary, type Mood, type Photo } from '@/t
 dayjs.locale('zh-cn')
 
 const LOVE_ANNIVERSARY = '2023-09-09'
+const LOVE_QUOTES = [
+  '每一次回头，\n都有一束光落在你身上。',
+  '把平凡的一蔬一饭，\n写成只属于我们的长诗。',
+  '世间风起云涌，\n我只偏爱你的眉眼温柔。',
+  '想把所有日落与晚风，\n都攒起来陪你慢慢看。',
+  '你站在那里，\n时间就自动放慢了帧率。',
+  '从心动到习惯，\n每一步都是最好的安排。',
+  '星星掉进眼睛里，\n而你掉进我的日常里。',
+  '不需要盛大的理由，\n见到你本身就是好天气。',
+  '我们之间没有终点站，\n只有下一程的并肩同行。',
+  '世界再吵闹，\n牵住你的手就立刻安静下来。',
+  '愿往后岁岁年年，\n四季都与你共赏。',
+  '所有的浪漫都不及你，\n轻轻喊我名字的那一秒。',
+]
+
+const router = useRouter()
+const uiStore = useUiStore()
 
 /** 心情图表色：八色靠明度差 + 直接标签区分，不靠色相硬猜 */
 const MOOD_COLORS: Record<Mood, string> = {
-  happy: '#f5c88f',
-  loved: '#ef6fa9',
-  excited: '#8b68ff',
-  calm: '#8be6bd',
-  grateful: '#be64c9',
-  sad: '#9fc8ff',
-  tired: '#8d849e',
-  angry: '#ff5d6c',
+  happy: '#d99043',
+  loved: '#e86a96',
+  excited: '#c9789e',
+  calm: '#6bd6a7',
+  grateful: '#dfb984',
+  sad: '#8ab8f5',
+  tired: '#8a8794',
+  angry: '#f2798f',
 }
 
 const { diaries, isLoading, loadDiaries, totalCount } = useDiaries()
 const { upcomingCountdowns, pastCountdowns, loadCountdowns } = useCountdowns()
 
-/**
- * 骨架屏最短显示时长：数据来得太快（<300ms）时如果占位一闪而过，观感像故障。
- * 只有在骨架确实已经画到屏幕上（下一帧才计数）时才补足到 300ms；
- * 命中缓存、几乎瞬时返回时直接不显示骨架，避免人为拖慢内容出现。
- */
 const SKELETON_MIN_MS = 300
 const skeletonShown = ref(false)
 const skeletonHold = ref(false)
@@ -57,7 +72,6 @@ watch(
     if (loading && count === 0) {
       skeletonShown.value = true
       skeletonShownAt = 0
-      // 等骨架真正上屏后再记起点时间
       requestAnimationFrame(() => {
         skeletonShownAt = performance.now()
       })
@@ -78,8 +92,69 @@ watch(
   },
   { immediate: true },
 )
+
+const nowMs = ref(Date.now())
+const showHeartbeatMode = ref(false)
+const ringReady = ref(false)
+const quoteIndex = ref(0)
+const quoteFlipping = ref(false)
+let liveClockTimer: ReturnType<typeof setInterval> | null = null
+let quoteTimer: ReturnType<typeof setTimeout> | null = null
+
+const liveDuration = computed(() => {
+  const startMs = dayjs(LOVE_ANNIVERSARY).startOf('day').valueOf()
+  const totalSec = Math.max(0, Math.floor((nowMs.value - startMs) / 1000))
+  const hours = Math.floor((totalSec % 86400) / 3600)
+  const minutes = Math.floor((totalSec % 3600) / 60)
+  const seconds = totalSec % 60
+  const totalHours = Math.floor(totalSec / 3600)
+  const heartbeatsWan = ((totalSec * 1.2) / 10000).toFixed(1)
+  return {
+    hms: `${String(hours).padStart(2, '0')} 时 ${String(minutes).padStart(2, '0')} 分 ${String(seconds).padStart(2, '0')} 秒`,
+    alt: `共 ${totalHours.toLocaleString()} 小时 · 约 ${heartbeatsWan} 万次心跳`,
+  }
+})
+
+const toggleLoveCounter = (event: MouseEvent) => {
+  showHeartbeatMode.value = !showHeartbeatMode.value
+  const { x, y } = centerOf(event.currentTarget as Element)
+  playHeart()
+  emitFx({ type: 'hearts', x, y, count: 12 })
+}
+
+const currentQuoteLines = computed(() => (LOVE_QUOTES[quoteIndex.value] ?? LOVE_QUOTES[0]!).split('\n'))
+
+const flipQuote = (event: MouseEvent) => {
+  if (quoteFlipping.value) return
+  const { x, y } = centerOf(event.currentTarget as Element)
+  quoteFlipping.value = true
+  playFlip()
+  emitFx({ type: 'ripple', x, y })
+  quoteTimer = setTimeout(() => {
+    quoteIndex.value = (quoteIndex.value + 1) % LOVE_QUOTES.length
+    quoteFlipping.value = false
+  }, 200)
+}
+
+const celebrateMilestone = (event: MouseEvent) => {
+  const { x, y } = centerOf(event.currentTarget as Element)
+  emitFx({ type: 'fireworks', x, y, count: 40 })
+  emitFx({ type: 'confetti', x, y, count: 44 })
+  playCelebrate()
+  if (century.value) {
+    uiStore.showToast(`距离第 ${century.value.targetDays} 天还有 ${century.value.remaining} 天，提前庆祝 ✨`, 'success')
+  }
+}
+
+const openMoodFilter = (mood: Mood) => {
+  playTap()
+  router.push({ path: '/diaries', query: { mood } })
+}
+
 onUnmounted(() => {
   if (skeletonTimer) clearTimeout(skeletonTimer)
+  if (liveClockTimer) clearInterval(liveClockTimer)
+  if (quoteTimer) clearTimeout(quoteTimer)
 })
 const photos = ref<Photo[]>([])
 const photoCount = ref(0)
@@ -87,20 +162,16 @@ const photoCount = ref(0)
 const todayLabel = computed(() => dayjs().format('YYYY年M月D日 · dddd'))
 const loveDays = computed(() => {
   const start = dayjs(LOVE_ANNIVERSARY).startOf('day')
-  return Math.max(dayjs().startOf('day').diff(start, 'day') + 1, 0)
+  return Math.max(dayjs(nowMs.value).startOf('day').diff(start, 'day') + 1, 0)
 })
 
-/** 通往下一个百天里程碑的进度（圆环） */
 const century = computed(() => createCenturyMilestone('恋爱纪念日', LOVE_ANNIVERSARY))
+const circumference = 2 * Math.PI * 50
 const ringOffset = computed(() => {
-  const circumference = 2 * Math.PI * 50
-  return circumference * (1 - (century.value?.progress ?? 0) / 100)
+  const pct = ringReady.value ? century.value?.progress ?? 0 : 0
+  return circumference * (1 - pct / 100)
 })
 
-/**
- * 倒计时格：优先展示未来的重要日；不足 3 条时用已过去的重要日补足，
- * countup 类型显示「已相伴 N 天」，避免线上只有 1–2 条时大片留白。
- */
 interface CountdownItem {
   key: string
   title: string
@@ -146,17 +217,15 @@ const recentPhotos = computed(() =>
   [...photos.value]
     .filter((photo) => !!getMediaUrl(photo, 'thumbnail'))
     .sort((a, b) => dayjs(b.created_at).valueOf() - dayjs(a.created_at).valueOf())
-    .slice(0, 4)
+    .slice(0, 4),
 )
 
 const diaryCover = (diary: Diary): Photo | null =>
   diary.cover_media || diary.attached_photos?.find((photo) => !isVideo(photo)) || diary.attached_photos?.[0] || null
 
 const thumbOf = (media?: Photo | null) => getMediaUrl(media, 'thumbnail')
-/** 最近照片（约 100px）与日记封面（52×40）用小尺寸缩略图，缺失时由 MediaImage 回退标准 thumbnail */
 const smallThumbOf = (media?: Photo | null) => getSmallThumbUrl(media) || thumbOf(media)
 
-/** 心情分布：从已加载日记中统计出现次数最高的四种 */
 const moodStats = computed(() => {
   const counts = new Map<Mood, number>()
   diaries.value.forEach((diary) => {
@@ -174,7 +243,6 @@ const loadPhotos = async () => {
   try {
     const result = await getPhotos()
     photos.value = result.photos || []
-    // 照片分页默认只返回 20 条，单独取 count 显示真实总量
     const meta = await api.get<{ count?: number }>('/photos/', { params: { page_size: 1 } })
     photoCount.value = meta.data?.count ?? photos.value.length
   } catch (error) {
@@ -183,6 +251,12 @@ const loadPhotos = async () => {
 }
 
 onMounted(async () => {
+  liveClockTimer = setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
+  requestAnimationFrame(() => {
+    ringReady.value = true
+  })
   await Promise.all([
     loadDiaries({ limit: 50 }),
     loadCountdowns(),
@@ -246,7 +320,7 @@ onMounted(async () => {
 
     <div v-else class="pd-grid">
       <!-- 主格：恋爱天数（外层不做链接，避免 a 套 a） -->
-      <section class="pd-cell pd-hero">
+      <section v-tilt="3" class="pd-cell pd-hero">
         <div class="bg ph">
           <img v-if="heroSrc && !heroIsVideo" :src="heroSrc" alt="最近回忆" fetchpriority="high" />
           <video v-else-if="heroSrc" :src="heroSrc" muted loop playsinline autoplay></video>
@@ -254,6 +328,10 @@ onMounted(async () => {
         <div class="ov">
           <p class="romance-kicker">相恋天数</p>
           <div class="big">{{ loveDays }}<small> 天</small></div>
+          <button type="button" class="live-timer-pill" :title="showHeartbeatMode ? '点击切回实时跳秒' : '点击查看累计小时与心跳'" @click="toggleLoveCounter">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>{{ showHeartbeatMode ? liveDuration.alt : liveDuration.hms }}</span>
+          </button>
           <p class="s">
             <span>从 2023年9月9日 起</span>
             <span>日记 {{ totalCount }} 篇</span>
@@ -270,7 +348,7 @@ onMounted(async () => {
       </section>
 
       <!-- 倒计时 -->
-      <section class="pd-cell pd-cd">
+      <section v-tilt="4" class="pd-cell pd-cd">
         <h5>倒计时</h5>
         <div v-if="countdownList.length" class="pd-cdrows">
           <RouterLink
@@ -290,22 +368,30 @@ onMounted(async () => {
         </div>
       </section>
 
-      <!-- 里程碑圆环 -->
-      <section class="pd-cell pd-mile">
+      <!-- 里程碑圆环（点击燃放庆祝礼花） -->
+      <section
+        v-tilt="4"
+        class="pd-cell pd-mile is-interactive"
+        role="button"
+        tabindex="0"
+        title="点击放礼花提前庆祝"
+        @click="celebrateMilestone"
+        @keydown.enter="celebrateMilestone($event as unknown as MouseEvent)"
+      >
         <h5>里程碑</h5>
         <div class="pd-ring">
           <svg width="118" height="118" viewBox="0 0 118 118" aria-hidden="true">
-            <circle cx="59" cy="59" r="50" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="8" />
+            <circle cx="59" cy="59" r="50" fill="none" stroke="var(--line)" stroke-width="8" />
             <circle
+              class="pd-ring-arc"
               cx="59" cy="59" r="50" fill="none" stroke="url(#pd-ring-gradient)"
               stroke-width="8" stroke-linecap="round"
-              :stroke-dasharray="2 * Math.PI * 50" :stroke-dashoffset="ringOffset"
+              :stroke-dasharray="circumference" :stroke-dashoffset="ringOffset"
             />
             <defs>
               <linearGradient id="pd-ring-gradient" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#8b68ff" />
-                <stop offset=".6" stop-color="#ef6fa9" />
-                <stop offset="1" stop-color="#f5c88f" />
+                <stop offset="0" stop-color="var(--rose)" />
+                <stop offset="1" stop-color="var(--gold)" />
               </linearGradient>
             </defs>
           </svg>
@@ -314,11 +400,11 @@ onMounted(async () => {
             <span>{{ century ? `通往第 ${century.targetDays} 天` : '下一座里程碑' }}</span>
           </div>
         </div>
-        <p v-if="century" class="pd-mile-note">还有 {{ century.remaining }} 天 · {{ dayjs(century.targetDate).format('M月D日') }}</p>
+        <p v-if="century" class="pd-mile-note">还有 {{ century.remaining }} 天 · 点击放礼花 ✨</p>
       </section>
 
       <!-- 最近照片 -->
-      <section class="pd-cell pd-photos">
+      <section v-tilt="4" class="pd-cell pd-photos">
         <h5>最近照片</h5>
         <div v-if="recentPhotos.length" class="pd-thumbs">
           <RouterLink v-for="photo in recentPhotos" :key="photo.id" to="/diaries" class="t ph">
@@ -331,15 +417,22 @@ onMounted(async () => {
         </div>
       </section>
 
-      <!-- 心情分布 -->
-      <section class="pd-cell pd-mood">
+      <!-- 心情分布（点击筛选对应心情日记） -->
+      <section v-tilt="4" class="pd-cell pd-mood">
         <h5>心情分布</h5>
         <div v-if="moodStats.length" class="pd-bars">
-          <div v-for="item in moodStats" :key="item.mood" class="pd-bar">
+          <button
+            v-for="item in moodStats"
+            :key="item.mood"
+            type="button"
+            class="pd-bar pd-bar-btn"
+            :title="`查看「${item.label}」心情的日记`"
+            @click="openMoodFilter(item.mood)"
+          >
             <span>{{ item.emoji }} {{ item.label }}</span>
             <span class="track"><i :style="{ width: item.percent + '%', background: item.color }"></i></span>
             <span class="v">{{ item.count }}</span>
-          </div>
+          </button>
         </div>
         <div v-else class="pd-empty small">
           <Heart :size="20" />
@@ -348,7 +441,7 @@ onMounted(async () => {
       </section>
 
       <!-- 最近日记 -->
-      <section class="pd-cell pd-diary">
+      <section v-tilt="3" class="pd-cell pd-diary">
         <div class="pd-cell-head">
           <h5>最近日记</h5>
           <RouterLink to="/diaries" class="view-all">查看全部 <ArrowRight :size="12" /></RouterLink>
@@ -377,11 +470,20 @@ onMounted(async () => {
         </div>
       </section>
 
-      <!-- 金句 -->
-      <section class="pd-cell pd-quote">
-        <div>
-          <p>「 每一次回头，<br />都有一束光落在你身上。 」</p>
-          <div class="by">—— LOVEZS · 第 {{ loveDays }} 天</div>
+      <!-- 3D 翻转情话盲盒 -->
+      <section
+        v-tilt="4"
+        class="pd-cell pd-quote is-interactive"
+        role="button"
+        tabindex="0"
+        title="点击翻一张情话"
+        @click="flipQuote"
+        @keydown.enter="flipQuote($event as unknown as MouseEvent)"
+      >
+        <div class="pd-quote-inner" :class="{ flipping: quoteFlipping }">
+          <p>「 {{ currentQuoteLines[0] }}<br />{{ currentQuoteLines[1] }} 」</p>
+          <div class="by">—— LOVEZS · 第 {{ loveDays }} 天 · {{ quoteIndex + 1 }}/{{ LOVE_QUOTES.length }}</div>
+          <div class="quote-hint">点击翻一张情话 ✨</div>
         </div>
       </section>
     </div>
@@ -443,22 +545,22 @@ onMounted(async () => {
 .sk-block .sk-thumbs span {
   display: block;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.12) 48%, rgba(255, 255, 255, 0.055) 100%);
+  background: linear-gradient(90deg, var(--shimmer-from) 0%, var(--shimmer-mid) 48%, var(--shimmer-from) 100%);
   background-size: 220% 100%;
   animation: sk-shimmer 1.7s linear infinite;
 }
 .sk-kicker { width: 84px; height: 9px; }
 .sk-title { width: 64px; height: 10px; margin-bottom: 0.2rem; }
-.sk-big { width: 150px; height: 44px; border-radius: 12px; margin: 0.2rem 0 0.45rem; }
+.sk-big { width: 150px; height: 44px; border-radius: var(--radius-sm); margin: 0.2rem 0 0.45rem; }
 .sk-meta { width: 72%; height: 11px; }
 .sk-meta.short { width: 46%; }
-.sk-actions { display: flex; gap: 0.6rem; margin-top: 0.8rem; }
-.sk-pill { width: 106px; height: 36px; border-radius: var(--radius-sm); }
-.sk-pill.ghost { width: 118px; opacity: 0.55; }
+.sk-actions { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+.sk-pill { width: 106px; height: 38px; border-radius: var(--radius-sm); }
+.sk-pill.ghost { width: 118px; opacity: 0.6; }
 .sk-ring { width: 112px; height: 112px; border-radius: 50%; align-self: center; margin: 0.2rem 0; }
-.sk-thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
+.sk-thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .sk-thumbs span { aspect-ratio: 1; border-radius: var(--radius-sm); }
-.sk-row { display: flex; align-items: center; gap: 0.8rem; padding: 0.35rem 0; }
+.sk-row { display: flex; align-items: center; gap: var(--space-3); padding: 0.35rem 0; }
 .sk-avatar { width: 52px; height: 40px; border-radius: var(--radius-sm); flex: 0 0 auto; }
 .sk-row .sk-meta { flex: 1; }
 @keyframes sk-shimmer {
@@ -469,13 +571,13 @@ onMounted(async () => {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.72; }
 }
-@media (max-width: 1180px) {
+@media (max-width: 1199px) {
   .pd-skeleton { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .sk-hero { grid-column: span 6; }
   .sk-cd, .sk-mile, .sk-photos { grid-column: span 3; }
   .sk-diary, .sk-quote { grid-column: span 6; }
 }
-@media (max-width: 720px) {
+@media (max-width: 599px) {
   .pd-skeleton { grid-template-columns: minmax(0, 1fr); }
   .sk-hero, .sk-cd, .sk-mile, .sk-photos, .sk-diary, .sk-quote { grid-column: 1; min-height: 0; }
   .sk-hero { min-height: 280px; }
@@ -495,41 +597,37 @@ onMounted(async () => {
 .pd-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: clamp(0.7rem, 1.3vw, 1rem);
+  gap: clamp(var(--space-3), 1.3vw, var(--space-4));
 }
 .pd-cell {
   position: relative;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  /* 单光源：只保留右上角一处灯晕，渐变不做壁纸 */
-  background:
-    radial-gradient(circle at 85% 10%, rgba(239, 111, 169, 0.12), transparent 42%),
-    linear-gradient(160deg, rgba(28, 18, 38, 0.9), rgba(11, 10, 18, 0.88));
-  box-shadow: var(--shadow-md);
-  backdrop-filter: blur(18px);
-  transition: border-color var(--dur-base) ease, transform var(--dur-base) ease, box-shadow var(--dur-base) ease;
+  background: var(--surface-lowest);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
+}
+[data-theme='dark'] .pd-cell {
+  background: var(--panel);
 }
 .pd-cell:hover {
   border-color: var(--line-strong);
   transform: translateY(-2px);
-  box-shadow: var(--shadow-md), 0 0 26px rgba(255, 154, 200, 0.14);
+  box-shadow: var(--shadow-md);
 }
 
-/* 滚动入场：卡片进入视口时淡入上浮。
- * 用原生 CSS 滚动驱动动画（animation-timeline: view()），零 JS、不占主线程；
- * 不支持该特性的浏览器直接显示静态卡片（动画被 @supports 包裹）。 */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
     .pd-grid > .pd-cell {
-      /* 不设 fill：动画结束后回到基础样式，避免覆盖 hover 的 transform。
-       * 用 cover 32% 而不是 entry：卡片进入视口前 1/3 段路程里完成淡入上浮，
-       * 等它滑到视线中段时已完全就位，节奏更从容、也更容易被感知。 */
       animation: pd-rise linear;
       animation-timeline: view();
       animation-range: entry 0% cover 32%;
     }
-    /* 主格已占满首屏，不做入场，避免和照片墙争注意力 */
     .pd-grid > .pd-hero {
       animation: none;
     }
@@ -546,32 +644,33 @@ onMounted(async () => {
   }
 }
 .pd-cell h5 {
-  margin: 0 0 0.7rem;
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--ink-muted);
 }
 .pd-cell-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.6rem;
+  gap: var(--space-2);
 }
-.pd-cell-head h5 { margin-bottom: 0.75rem; }
+.pd-cell-head h5 { margin-bottom: var(--space-3); }
 .view-all {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: var(--space-1);
   white-space: nowrap;
   color: var(--gold);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 600;
-  transition: color var(--dur-base) ease;
+  transition: color var(--dur-base) var(--ease-out);
 }
 .view-all:hover { color: var(--rose-bright); }
 
-/* 主格 */
+/* 主格（底部压深暗渐变保护文字，确保深浅主题下图片上文字都清晰） */
 .pd-hero {
   grid-column: span 6;
   grid-row: span 2;
@@ -579,109 +678,194 @@ onMounted(async () => {
   display: flex;
   align-items: flex-end;
   border-radius: var(--radius-lg);
-  border-color: rgba(245, 200, 143, 0.18);
+  border-color: var(--line);
 }
 .pd-hero:hover { transform: translateY(-2px); }
-.pd-hero .bg { position: absolute; inset: 0; }
-/* 照片恢复全饱和：该降饱和的是界面 chrome，不是回忆 */
+.pd-hero .bg { position: absolute; inset: 0; background: var(--surface-container); }
 .pd-hero .bg img,
 .pd-hero .bg video { width: 100%; height: 100%; object-fit: cover; }
 .pd-hero .ov {
   position: relative;
   z-index: 2;
   width: 100%;
-  padding: 1.4rem;
-  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.68) 42%, rgba(0, 0, 0, 0.92));
+  padding: var(--space-6);
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.52) 38%, rgba(0, 0, 0, 0.84));
 }
-/* 亮照片上的字幕式描边：kicker 不靠硬 scrim 也读得清 */
 .pd-hero .romance-kicker {
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.7);
+  color: #f3d4a4;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+}
+.pd-hero .romance-kicker::before {
+  background: #f3d4a4;
 }
 .pd-hero .big {
-  font-family: var(--font-display, Georgia, serif);
+  font-family: var(--font-num);
   font-size: clamp(2.4rem, 4vw, 3.6rem);
+  font-weight: 600;
   line-height: 1;
-  color: #fff;
-  margin: 0.3rem 0 0.2rem;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  margin: var(--space-2) 0 var(--space-1);
+  font-variant-numeric: tabular-nums lining-nums;
 }
-.pd-hero .big small { font-size: 0.42em; color: var(--gold); font-family: var(--font-serif); }
+.pd-hero .big small {
+  font-size: 0.38em;
+  color: #f3d4a4;
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: 0;
+  margin-left: 4px;
+}
 .pd-hero .s {
-  margin: 0 0 1rem;
-  color: var(--ink-soft);
-  font-size: 0.82rem;
+  margin: 0 0 var(--space-4);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: var(--text-sm);
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem 0.9rem;
+  gap: var(--space-1) var(--space-4);
 }
-.pd-hero .acts { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.pd-hero .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pd-hero .acts .btn-primary,
-.pd-hero .acts .btn-secondary { min-height: 38px; padding: 0.45rem 1rem; font-size: 0.8rem; }
+.pd-hero .acts .btn-secondary { min-height: 40px; padding: var(--space-2) var(--space-4); font-size: var(--text-xs); }
+.pd-hero .acts .btn-secondary {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+}
+.pd-hero .acts .btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.48);
+  color: #ffffff;
+}
 
 /* 倒计时 */
-.pd-cd { grid-column: span 3; padding: 1rem 1.1rem; }
+.pd-cd { grid-column: span 3; padding: var(--space-4) var(--space-5); }
 .pd-cdrow {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.48rem 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 0.8rem;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line-subtle);
+  font-size: var(--text-sm);
 }
 .pd-cdrows .pd-cdrow:first-child { border-top: 0; }
 .pd-cdrow .d { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-cdrow .d span { display: block; color: var(--ink-dim); font-size: 0.68rem; margin-top: 0.1rem; }
-.pd-cdrow .n { font-family: var(--font-display, Georgia, serif); font-size: 1.35rem; color: var(--gold); flex: 0 0 auto; font-variant-numeric: tabular-nums; }
-.pd-cdrow .n small { font-size: 0.62rem; color: var(--ink-muted); font-family: var(--font-sans); margin-left: 0.1rem; }
+.pd-cdrow .d span { display: block; color: var(--ink-muted); font-size: var(--text-xs); margin-top: 2px; }
+.pd-cdrow .n { font-family: var(--font-num); font-size: 1.4rem; letter-spacing: -0.02em; color: var(--rose); flex: 0 0 auto; font-variant-numeric: tabular-nums lining-nums; font-weight: 600; }
+.pd-cdrow .n small { font-size: var(--text-xs); color: var(--ink-muted); font-family: var(--font-sans); margin-left: 2px; font-weight: 400; }
 
 /* 里程碑 */
-.pd-mile { grid-column: span 3; padding: 1rem 1.1rem; display: grid; place-items: center; text-align: center; }
+.pd-mile { grid-column: span 3; padding: var(--space-4) var(--space-5); display: grid; place-items: center; text-align: center; }
 .pd-mile h5 { grid-column: 1; align-self: start; justify-self: start; }
 .pd-ring { position: relative; width: 118px; height: 118px; }
 .pd-ring svg { transform: rotate(-90deg); }
+.pd-ring-arc { transition: stroke-dashoffset 960ms var(--ease-out); }
 .pd-ring .in { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
-.pd-ring .in b { font-family: var(--font-display, Georgia, serif); font-size: 1.9rem; color: #fff; line-height: 1; font-variant-numeric: tabular-nums; }
-.pd-ring .in span { font-size: 0.66rem; color: var(--ink-muted); margin-top: 0.2rem; }
-.pd-mile-note { grid-column: 1; margin: 0; color: var(--ink-dim); font-size: 0.72rem; }
+.pd-ring .in b { font-family: var(--font-num); font-size: 1.75rem; letter-spacing: -0.03em; color: var(--ink); line-height: 1; font-variant-numeric: tabular-nums lining-nums; font-weight: 600; }
+.pd-ring .in span { font-size: 0.68rem; color: var(--ink-muted); margin-top: var(--space-1); }
+.pd-mile-note { grid-column: 1; margin: var(--space-2) 0 0; color: var(--ink-muted); font-size: var(--text-xs); }
+
+.is-interactive {
+  cursor: pointer;
+}
+
+.is-interactive:focus-visible {
+  outline: 2px solid var(--rose);
+  outline-offset: 2px;
+}
+
+.live-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin: var(--space-2) 0 var(--space-1);
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: var(--radius-pill);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  font-family: var(--font-num);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums lining-nums;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.live-timer-pill:hover {
+  background: rgba(255, 255, 255, 0.24);
+  transform: translateY(-1px);
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f497b8;
+  box-shadow: 0 0 8px #f497b8;
+  animation: live-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
 
 /* 最近照片 */
-.pd-photos { grid-column: span 3; padding: 1rem 1.1rem; }
-.pd-thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
-.pd-thumbs .t { aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.08); }
+.pd-photos { grid-column: span 3; padding: var(--space-4) var(--space-5); }
+.pd-thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.pd-thumbs .t { aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--line-subtle); background: var(--surface-container); }
 
 /* 心情 */
-.pd-mood { grid-column: span 3; padding: 1rem 1.1rem; }
-.pd-bars { display: grid; gap: 0.55rem; }
+.pd-mood { grid-column: span 3; padding: var(--space-4) var(--space-5); }
+.pd-bars { display: grid; gap: var(--space-1); }
 .pd-bar {
   display: grid;
   grid-template-columns: 4.6em minmax(0, 1fr) 1.6em;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.74rem;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
   color: var(--ink-soft);
 }
-.pd-bar .track { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
-.pd-bar .track i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--violet), var(--rose)); }
-.pd-bar .v { text-align: right; color: var(--ink-muted); }
+.pd-bar-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.pd-bar-btn:hover {
+  background: var(--surface-container);
+  color: var(--ink);
+}
+.pd-bar .track { height: 7px; border-radius: var(--radius-pill); background: var(--surface-container); overflow: hidden; }
+.pd-bar .track i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--rose); transition: width 700ms var(--ease-out); }
+.pd-bar .v { text-align: right; color: var(--ink-muted); font-family: var(--font-num); font-variant-numeric: tabular-nums lining-nums; }
 
 /* 日记列表 */
-.pd-diary { grid-column: span 7; padding: 1rem 1.15rem; }
+.pd-diary { grid-column: span 7; padding: var(--space-4) var(--space-5); }
 .pd-drow {
   display: flex;
   align-items: center;
-  gap: 0.8rem;
-  padding: 0.6rem 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line-subtle);
 }
 .pd-drows .pd-drow:first-child { border-top: 0; padding-top: 0.15rem; }
-.pd-drow .t { width: 52px; height: 40px; border-radius: var(--radius-sm); overflow: hidden; flex: 0 0 auto; }
+.pd-drow .t { width: 52px; height: 40px; border-radius: var(--radius-sm); overflow: hidden; flex: 0 0 auto; background: var(--surface-container); }
 .pd-drow h6 {
   margin: 0;
   min-width: 0;
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: #fff;
+  color: var(--ink);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -690,43 +874,52 @@ onMounted(async () => {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: var(--space-2);
   color: var(--ink-muted);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 
-/* 金句 */
-.pd-quote { grid-column: span 5; padding: 1.15rem; display: grid; place-items: center; text-align: center; }
-.pd-quote p { margin: 0; font-family: var(--font-serif); color: var(--gold); font-size: 1.02rem; line-height: 1.9; }
-.pd-quote .by { margin-top: 0.5rem; color: var(--ink-dim); font-size: 0.7rem; letter-spacing: 0.18em; }
+/* 金句盲盒 */
+.pd-quote { grid-column: span 5; padding: var(--space-5); display: grid; place-items: center; text-align: center; perspective: 900px; }
+.pd-quote-inner {
+  transition: transform 280ms var(--ease-out), opacity 220ms var(--ease-out);
+  transform-style: preserve-3d;
+}
+.pd-quote-inner.flipping {
+  opacity: 0;
+  transform: rotateY(75deg) scale(0.96);
+}
+.pd-quote p { margin: 0; font-family: var(--font-serif); color: var(--gold); font-size: 1.08rem; line-height: 1.9; }
+.pd-quote .by { margin-top: var(--space-2); color: var(--ink-muted); font-size: var(--text-xs); letter-spacing: 0.16em; }
+.quote-hint { margin-top: var(--space-2); color: var(--rose); font-size: var(--text-xs); opacity: 0.85; }
 
 .pd-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-height: 120px;
   color: var(--ink-muted);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   text-align: center;
 }
 .pd-empty.small { min-height: 100px; }
 .pd-empty svg { color: var(--gold); }
-.pd-empty .btn-primary { min-height: 36px; font-size: 0.78rem; }
+.pd-empty .btn-primary { min-height: 38px; font-size: var(--text-xs); }
 
-/* 平板：12 列收为 6 列，主格与列表独占整行 */
-@media (max-width: 1180px) {
+/* M3 Expanded/Medium：12 列收为 6 列 */
+@media (max-width: 1199px) {
   .pd-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .pd-hero { grid-column: span 6; min-height: 300px; }
   .pd-cd, .pd-mile, .pd-photos, .pd-mood { grid-column: span 3; }
   .pd-diary, .pd-quote { grid-column: span 6; }
 }
 
-/* 手机：单列并按「天数 → 里程碑 → 倒计时 → 日记 → 照片 → 心情 → 金句」重排 */
-@media (max-width: 720px) {
-  .pd-head { align-items: stretch; flex-direction: column; gap: 0.4rem; }
+/* M3 Compact：单列并按阅读优先级重排 */
+@media (max-width: 599px) {
+  .pd-head { align-items: stretch; flex-direction: column; gap: var(--space-2); }
   .pd-grid { grid-template-columns: minmax(0, 1fr); }
   .pd-hero { grid-column: 1; min-height: 280px; }
   .pd-mile { order: 1; }
@@ -736,6 +929,6 @@ onMounted(async () => {
   .pd-mood { order: 5; }
   .pd-quote { order: 6; }
   .pd-cd, .pd-mile, .pd-photos, .pd-mood, .pd-diary, .pd-quote { grid-column: 1; }
-  .pd-hero .ov { padding: 1.1rem; }
+  .pd-hero .ov { padding: var(--space-4); }
 }
 </style>

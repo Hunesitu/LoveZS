@@ -536,11 +536,12 @@ onUnmounted(endPhotoPress)
   flex: 1;
   align-items: center;
   justify-content: center;
-  min-height: 42px;
+  min-height: var(--touch-min);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-low);
+  cursor: pointer;
 }
 
 .radio-option input {
@@ -548,24 +549,24 @@ onUnmounted(endPhotoPress)
 }
 
 .radio-option.active {
-  color: var(--rose-bright);
+  color: var(--rose-on-container);
   border-color: var(--line-strong);
-  background: rgba(240, 120, 182, 0.14);
-  font-weight: 700;
+  background: var(--rose-container);
+  font-weight: 600;
 }
 
 .photo-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.55rem;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
 }
 
 .btn-compact {
-  min-height: 34px;
+  min-height: 36px;
   padding: 0.35rem 0.75rem;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 
 .danger-text {
@@ -578,14 +579,14 @@ onUnmounted(endPhotoPress)
 
 .upload-card {
   display: flex;
-  padding: 0.85rem;
-  border: 1px dashed rgba(245, 200, 143, 0.24);
+  padding: var(--space-4);
+  border: 1px dashed var(--line-strong);
   border-radius: var(--radius-md);
-  background: rgba(245, 200, 143, 0.05);
+  background: var(--gold-soft);
 }
 
 .btn-upload.disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
   pointer-events: none;
 }
@@ -593,23 +594,24 @@ onUnmounted(endPhotoPress)
 .attached-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 0.65rem;
-  margin-top: 0.85rem;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 .attached-item {
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(245, 200, 143, 0.14);
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.06);
-  transition: transform var(--dur-base) ease, border-color var(--dur-base) ease;
+  background: var(--surface-container);
+  transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
   touch-action: pan-y;
   user-select: none;
 }
 
 .attached-item:hover {
   border-color: var(--line-strong);
+  box-shadow: var(--shadow-sm);
   transform: translateY(-2px);
 }
 
@@ -618,21 +620,21 @@ onUnmounted(endPhotoPress)
 }
 
 .attached-item.selected {
-  border-color: var(--rose-bright);
-  box-shadow: 0 0 0 2px rgba(240, 120, 182, 0.3);
+  border-color: var(--rose);
+  box-shadow: var(--shadow-focus);
 }
 
 .attached-item.dragging {
   z-index: 2;
   cursor: grabbing;
   opacity: 0.72;
-  border-color: var(--rose-bright);
+  border-color: var(--rose);
   transform: scale(1.03);
   touch-action: none;
 }
 
 .attached-item.drag-over {
-  box-shadow: 0 0 0 2px rgba(240, 120, 182, 0.45);
+  box-shadow: var(--shadow-focus);
 }
 
 .attached-image {
@@ -643,15 +645,17 @@ onUnmounted(endPhotoPress)
 
 .attached-remove {
   width: 100%;
-  min-height: 34px;
+  min-height: 36px;
   border: 0;
   border-top: 1px solid var(--line);
   color: var(--ink-soft);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-low);
+  font-size: var(--text-xs);
 }
 
 .attached-remove:hover {
   color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .select-overlay {
@@ -660,20 +664,20 @@ onUnmounted(endPhotoPress)
   display: flex;
   align-items: flex-start;
   justify-content: flex-end;
-  padding: 0.35rem;
+  padding: var(--space-2);
   background: rgba(0, 0, 0, 0.22);
 }
 
 .select-check {
   display: grid;
   place-items: center;
-  width: 1.45rem;
-  height: 1.45rem;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  color: #fff;
-  background: rgba(240, 120, 182, 0.85);
-  font-size: 0.8rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid #ffffff;
+  border-radius: var(--radius-pill);
+  color: var(--on-accent);
+  background: var(--rose);
+  font-size: var(--text-xs);
 }
 
 .move-dialog-overlay {
@@ -683,9 +687,9 @@ onUnmounted(endPhotoPress)
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(5px);
+  padding: var(--space-4);
+  background: var(--scrim);
+  backdrop-filter: blur(8px);
 }
 
 .move-dialog {
@@ -693,18 +697,18 @@ onUnmounted(endPhotoPress)
   flex-direction: column;
   width: min(100%, 420px);
   max-height: 80vh;
-  padding: 1.25rem;
+  padding: var(--space-5);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: rgba(18, 16, 36, 0.98);
+  background: var(--panel-strong);
   box-shadow: var(--shadow-lg);
 }
 
 .diary-select-list {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-2);
   max-height: 48vh;
-  margin: 1rem 0;
+  margin: var(--space-4) 0;
   overflow-y: auto;
 }
 
@@ -712,18 +716,20 @@ onUnmounted(endPhotoPress)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.7rem;
-  padding: 0.7rem 0.85rem;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-low);
 }
 
 .diary-select-item.active,
 .diary-select-item:hover {
   border-color: var(--line-strong);
-  background: rgba(240, 120, 182, 0.14);
+  background: var(--rose-container);
+  color: var(--rose-on-container);
 }
 
 .diary-select-item span {
@@ -734,10 +740,10 @@ onUnmounted(endPhotoPress)
 
 .diary-select-item small,
 .no-diaries {
-  color: var(--ink-soft);
+  color: var(--ink-muted);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 599px) {
   .header-actions,
   .visibility-toggle,
   .photo-toolbar,

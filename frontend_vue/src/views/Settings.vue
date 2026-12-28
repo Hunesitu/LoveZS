@@ -58,16 +58,16 @@ const handleClearAllData = async () => {
   <div class="settings-page page-narrow">
     <div class="page-header">
       <div>
-        <p class="romance-kicker">Projection Room</p>
+        <p class="romance-kicker">Preferences</p>
         <h1 class="page-title">
           <SettingsIcon :size="24" class="title-icon" />
           设置
         </h1>
-        <p class="page-subtitle">整理放映室、备份胶片，也给回忆留一份安心。</p>
+        <p class="page-subtitle">把重要回忆多留一份安心备份。</p>
       </div>
     </div>
 
-    <section v-if="userStore.isAdmin" class="card cinematic-card">
+    <section v-if="userStore.isAdmin" v-tilt="3" class="card">
       <h2 class="section-title">数据备份</h2>
       <p class="section-description">导出媒体文件备份（照片、视频等）到本地 zip 文件，把重要画面多留一份。</p>
       <button type="button" class="btn-primary" :disabled="isExporting" @click="handleExportBackup">
@@ -76,7 +76,7 @@ const handleClearAllData = async () => {
       </button>
     </section>
 
-    <section class="card cinematic-card">
+    <section v-tilt="3" class="card">
       <h2 class="section-title">关于</h2>
       <div class="info-list">
         <div class="info-item">
@@ -98,7 +98,7 @@ const handleClearAllData = async () => {
       </div>
     </section>
 
-    <section v-if="userStore.isAdmin" class="card danger-card cinematic-card">
+    <section v-if="userStore.isAdmin" v-tilt="3" class="card danger-card">
       <h2 class="section-title danger-title">危险区域</h2>
       <p class="section-description">这些操作不可撤销，请谨慎操作。</p>
       <button type="button" class="btn-danger" :disabled="isClearing" @click="handleClearAllData">
@@ -112,44 +112,52 @@ const handleClearAllData = async () => {
 
 <style scoped>
 .card {
-  padding: 1rem;
-  margin-bottom: 1rem;
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
 }
 
 .section-description {
-  margin: 0.45rem 0 0.95rem;
+  margin: var(--space-2) 0 var(--space-4);
   color: var(--ink-soft);
-  font-size: 0.9rem;
-  line-height: 1.6;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
 }
 
 .info-list {
   display: grid;
-  gap: 0.6rem;
-  margin-top: 0.9rem;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
 }
 
 .info-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.65rem 0.75rem;
-  border: 1px solid var(--line);
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line-subtle);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-low);
 }
 
 .info-item span {
   color: var(--ink-soft);
+  font-size: var(--text-sm);
 }
 
 .info-item strong {
   color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
 }
 
 .danger-card {
-  border-color: rgba(255, 127, 154, 0.35);
+  border-color: var(--danger-soft);
+  background: var(--surface-lowest);
+}
+
+[data-theme='dark'] .danger-card {
+  background: var(--panel);
 }
 
 .danger-title {
@@ -157,16 +165,16 @@ const handleClearAllData = async () => {
 }
 
 .danger-note {
-  margin: 0.7rem 0 0;
-  color: rgba(255, 127, 154, 0.82);
-  font-size: 0.78rem;
+  margin: var(--space-3) 0 0;
+  color: var(--danger);
+  font-size: var(--text-xs);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 599px) {
   .info-item {
     align-items: flex-start;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: var(--space-1);
   }
 }
 </style>

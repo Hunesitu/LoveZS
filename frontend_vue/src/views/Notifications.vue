@@ -110,10 +110,8 @@ const handleMarkAllAsRead = async () => {
 }
 
 .notification-item.unread {
-  border-color: rgba(255, 143, 200, 0.3);
-  background:
-    linear-gradient(135deg, rgba(55, 28, 63, 0.92), rgba(20, 17, 37, 0.9)),
-    radial-gradient(circle at 95% 5%, rgba(240, 120, 182, 0.22), transparent 40%);
+  border-color: var(--line-strong);
+  background: var(--rose-soft);
 }
 
 .notification-icon {
@@ -122,9 +120,9 @@ const handleMarkAllAsRead = async () => {
   width: 40px;
   height: 40px;
   place-items: center;
-  border-radius: 50%;
-  color: var(--rose-bright);
-  background: rgba(240, 120, 182, 0.15);
+  border-radius: var(--radius-pill);
+  color: var(--rose-on-container);
+  background: var(--rose-container);
 }
 
 .notification-content {
@@ -135,16 +133,15 @@ const handleMarkAllAsRead = async () => {
 .notification-header {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   color: var(--ink);
 }
 
 .unread-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: var(--rose-bright);
-  box-shadow: 0 0 10px rgba(255, 143, 200, 0.6);
+  border-radius: var(--radius-pill);
+  background: var(--rose);
 }
 
 .notification-content p {

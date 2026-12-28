@@ -91,7 +91,7 @@ onMounted(() => {
   height: 100%;
   object-fit: cover;
   /* 图片数据到达前的柔和占位底色（父容器也会透出） */
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+  background: linear-gradient(135deg, var(--surface-low), var(--surface-container));
 }
 
 /* 加载完成前保持透明，加载后淡入（只动 opacity，不触发布局） */
@@ -101,7 +101,7 @@ onMounted(() => {
 
 .media-img.mi-fade.is-loaded {
   opacity: 1;
-  transition: opacity 380ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: opacity 380ms var(--ease-out);
 }
 
 .media-fallback {
@@ -109,14 +109,14 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
+  gap: var(--space-2);
   width: 100%;
   height: 100%;
   min-height: 4rem;
-  padding: 0.5rem;
-  color: var(--ink-dim, #6b6275);
-  background: rgba(255, 255, 255, 0.03);
-  font-size: 0.72rem;
+  padding: var(--space-2);
+  color: var(--ink-muted);
+  background: var(--surface-low);
+  font-size: var(--text-xs);
   text-align: center;
 }
 
