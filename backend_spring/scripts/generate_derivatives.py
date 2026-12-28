@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Generate three WebP derivatives for an uploaded photo in MEDIA_ROOT.
+"""Generate four WebP derivatives for an uploaded photo in MEDIA_ROOT.
 
 Usage:
     python3 /app/scripts/generate_derivatives.py <media_root> <filename>
 
 Outputs (atomic writes, 0755 dirs, 0644 files):
     <media_root>/compressed/<base>.webp     max 3840x3840, quality=90, method=4
+    <media_root>/previews/<base>.webp       max 1600x1600, quality=80, method=4
     <media_root>/thumbnails/<base>.webp     max 960x960,   quality=82, method=4
     <media_root>/thumbs-small/<base>.webp   width 200,     quality=72, method=4
 """
@@ -29,6 +30,10 @@ MAX_PIXELS = 80_000_000
 
 COMPRESSED_MAX_SIZE = (3840, 3840)
 COMPRESSED_QUALITY = 90
+
+# 日记详情点开大图用的预览档：1600px WebP q80（平均 ~164KB，原图平均 2.8MB）
+PREVIEW_MAX_SIZE = (1600, 1600)
+PREVIEW_QUALITY = 80
 
 THUMBNAIL_MAX_SIZE = (960, 960)
 THUMBNAIL_QUALITY = 82
@@ -143,6 +148,11 @@ def generate_derivatives(media_root: str, filename: str) -> None:
             os.path.join(real_root, "compressed"),
             _resize_box(prepared, COMPRESSED_MAX_SIZE),
             COMPRESSED_QUALITY,
+        ),
+        (
+            os.path.join(real_root, "previews"),
+            _resize_box(prepared, PREVIEW_MAX_SIZE),
+            PREVIEW_QUALITY,
         ),
         (
             os.path.join(real_root, "thumbnails"),

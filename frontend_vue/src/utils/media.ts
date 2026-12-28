@@ -49,12 +49,13 @@ export const resolveMediaUrl = (url?: string) => {
   return normalizedUrl
 }
 
-type MediaVariant = 'thumbnail' | 'display' | 'original'
+type MediaVariant = 'thumbnail' | 'preview' | 'display' | 'original'
 
 interface MediaLike {
   url?: string
   thumbnail_url?: string
   compressed_url?: string
+  preview_url?: string
   mimetype?: string
 }
 
@@ -73,6 +74,22 @@ export const getSmallThumbUrl = (media?: MediaLike | null) => {
   const t = media.thumbnail_url || ''
   if (media.compressed_url && t.startsWith('/media/thumbnails/')) {
     return resolveMediaUrl(t.replace('/media/thumbnails/', '/media/thumbs-small/'))
+  }
+  return ''
+}
+
+/**
+ * 预览档（1600px WebP q80，约 164KB，`/media/previews/<base>.webp`）—— 日记详情点开大图用。
+ * 原来直接用原图（平均 2.8MB、最大 10MB），服务器出口 ~450KB/s 要 6–15 秒。
+ * 有 preview_url 字段就用它；后端还没输出该字段时按 compressed_url 同 basename 推导。
+ * 没有 compressed_url 或非图片返回空串，调用方应回退 getMediaUrl(media, 'display')。
+ */
+export const getPreviewUrl = (media?: MediaLike | null) => {
+  if (!media || isVideo(media)) return ''
+  if (media.preview_url) return resolveMediaUrl(media.preview_url)
+  const c = media.compressed_url || ''
+  if (c.startsWith('/media/compressed/') && c.toLowerCase().endsWith('.webp')) {
+    return resolveMediaUrl(c.replace('/media/compressed/', '/media/previews/'))
   }
   return ''
 }
@@ -96,8 +113,10 @@ export const getMediaUrl = (media?: MediaLike | null, variant: MediaVariant = 'd
       ? [thumbUsable ? media.thumbnail_url : undefined, media.compressed_url, media.url]
       : variant === 'original'
         ? [media.url, media.compressed_url, thumbUsable ? media.thumbnail_url : undefined]
-        : // display：首页大图等场景，用高质量转码图，避免直接拉原图
-          [media.compressed_url, media.url, thumbUsable ? media.thumbnail_url : undefined]
+        : variant === 'preview'
+          ? [getPreviewUrl(media), media.compressed_url, media.url, thumbUsable ? media.thumbnail_url : undefined]
+          : // display：首页大图等场景，用高质量转码图，避免直接拉原图
+            [media.compressed_url, media.url, thumbUsable ? media.thumbnail_url : undefined]
 
   for (const candidate of candidates) {
     if (!candidate) continue

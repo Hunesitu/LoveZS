@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -19,7 +19,7 @@ import {
 import dayjs from 'dayjs'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
-import { getMediaUrl, isVideo } from '@/utils/media'
+import { getMediaUrl, getPreviewUrl, isVideo } from '@/utils/media'
 import MediaImage from '@/components/MediaImage.vue'
 import diaryService, { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
 import { invalidateCache } from '@/api/cache'
@@ -52,6 +52,81 @@ const previewPhoto = computed(() =>
 const totalCommentCount = computed(() =>
   comments.value.reduce((sum, comment) => sum + 1 + (comment.replies?.length ?? 0), 0)
 )
+
+/* ───────── 预览大图：预览档 + 模糊占位 + 相邻预加载 + 放大按需高分 ───────── */
+
+/** 预览候选链：预览档(1600px WebP) → compressed → 原图；加载失败自动换下一档 */
+const previewCandidates = computed<string[]>(() => {
+  const p = previewPhoto.value
+  if (!p) return []
+  const urls = [getPreviewUrl(p), getMediaUrl(p, 'display'), getMediaUrl(p, 'original')]
+  return [...new Set(urls.filter((u): u is string => !!u))]
+})
+const previewCandidateIdx = ref(0)
+const previewSrc = computed(() => previewCandidates.value[previewCandidateIdx.value] || '')
+const previewLoaded = ref(false)
+
+const onPreviewError = () => {
+  if (previewCandidateIdx.value < previewCandidates.value.length - 1) {
+    previewCandidateIdx.value += 1
+    previewLoaded.value = false
+  }
+}
+
+/** 预览盒子的宽高：用缩略图的宽高比在打开瞬间就算好，加载中不塌陷、不跳版 */
+const previewAspect = ref(1)
+const previewBox = ref({ width: 0, height: 0 })
+const updatePreviewBox = () => {
+  const maxW = Math.min(window.innerWidth * 0.96, 1400)
+  const maxH = Math.max(200, window.innerHeight - 16)
+  const ar = previewAspect.value || 1
+  let w = maxW
+  let h = w / ar
+  if (h > maxH) {
+    h = maxH
+    w = h * ar
+  }
+  previewBox.value = { width: Math.round(w), height: Math.round(h) }
+}
+
+/** 放大到 1.5x 以上才按需加载 compressed 高分图，保证放大清晰 */
+const zoomHiresSrc = ref('')
+const zoomHiresReady = ref(false)
+
+/** 打开预览后，后台预取上一张/下一张的预览档，翻页不用等 */
+const preloadNeighbors = () => {
+  const list = diary.value?.attached_photos ?? []
+  for (const i of [previewIndex.value - 1, previewIndex.value + 1]) {
+    const p = list[i]
+    if (!p || isVideo(p)) continue
+    const url = getPreviewUrl(p)
+    if (!url) continue
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = url
+  }
+}
+
+watch(previewPhoto, (p) => {
+  previewCandidateIdx.value = 0
+  previewLoaded.value = false
+  zoomHiresSrc.value = ''
+  zoomHiresReady.value = false
+  if (!p) return
+  // 缩略图已在照片网格里加载过：借它的 naturalWidth/Height 取宽高比
+  const el = document.querySelectorAll<HTMLImageElement>('.photo-item img')[previewIndex.value]
+  previewAspect.value = el && el.naturalWidth > 0 && el.naturalHeight > 0 ? el.naturalWidth / el.naturalHeight : 1
+  updatePreviewBox()
+  preloadNeighbors()
+})
+
+watch(scale, (s) => {
+  const p = previewPhoto.value
+  if (s >= 1.5 && p && !isVideo(p) && !zoomHiresSrc.value) {
+    const hi = getMediaUrl(p, 'display')
+    if (hi && hi !== previewSrc.value) zoomHiresSrc.value = hi
+  }
+})
 
 const resetZoom = () => {
   scale.value = 1
@@ -229,10 +304,12 @@ const onKeydown = (event: KeyboardEvent) => {
 onMounted(() => {
   loadDiary()
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('resize', updatePreviewBox)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', updatePreviewBox)
 })
 </script>
 
@@ -446,13 +523,44 @@ onUnmounted(() => {
 
         <div class="preview-image-wrapper" :style="{ transform: `scale(${scale})` }">
           <video v-if="isVideo(previewPhoto)" :src="getMediaUrl(previewPhoto, 'original')" class="preview-image" controls autoplay />
-          <MediaImage
+          <div
             v-else
-            :src="getMediaUrl(previewPhoto, 'original')"
-            :alt="previewPhoto.original_name"
-            fallback-text="这张图片暂时无法显示"
-            class="preview-image"
-          />
+            class="preview-media"
+            :style="previewBox.width ? { width: previewBox.width + 'px', height: previewBox.height + 'px' } : undefined"
+          >
+            <!-- 已加载的缩略图先做模糊占位（点开瞬间就有画面） -->
+            <img
+              class="preview-image preview-media__blur"
+              :src="getMediaUrl(previewPhoto, 'thumbnail')"
+              alt=""
+              aria-hidden="true"
+              draggable="false"
+            />
+            <!-- 预览档 1600px WebP，加载完淡入替换 -->
+            <img
+              v-if="previewSrc"
+              class="preview-image preview-media__full"
+              :class="{ 'is-ready': previewLoaded }"
+              :src="previewSrc"
+              :alt="previewPhoto.original_name"
+              decoding="async"
+              draggable="false"
+              @load="previewLoaded = true"
+              @error="onPreviewError"
+            />
+            <!-- 放大到 1.5x 以上才按需加载 compressed 高分图 -->
+            <img
+              v-if="zoomHiresSrc"
+              class="preview-image preview-media__full preview-media__hires"
+              :class="{ 'is-ready': zoomHiresReady }"
+              :src="zoomHiresSrc"
+              alt=""
+              aria-hidden="true"
+              decoding="async"
+              draggable="false"
+              @load="zoomHiresReady = true"
+            />
+          </div>
         </div>
 
         <button v-if="previewIndex < photoCount - 1" class="preview-nav preview-nav--next" type="button" aria-label="下一张" @click.stop="nextPhoto">
@@ -745,6 +853,60 @@ onUnmounted(() => {
   max-height: calc(100vh - 1rem);
   border-radius: var(--radius-md);
   object-fit: contain;
+}
+
+/* 预览舞台：宽高在打开瞬间按缩略图比例算好，加载中不塌陷、不跳版 */
+.preview-media {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  max-height: calc(100vh - 1rem);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.preview-media .preview-image {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-md);
+}
+
+/* 底层：已加载的缩略图模糊放大占位 */
+.preview-media__blur {
+  position: absolute;
+  inset: 0;
+  filter: blur(18px) saturate(1.05);
+  transform: scale(1.04);
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+/* 上层：预览档 / 高分图，加载完淡入 */
+.preview-media__full {
+  position: relative;
+  opacity: 0;
+  transition: opacity 320ms var(--ease-out);
+}
+
+.preview-media__full.is-ready {
+  opacity: 1;
+}
+
+.preview-media__hires {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-media__full {
+    opacity: 1;
+    transition: none;
+  }
 }
 
 .preview-close,
