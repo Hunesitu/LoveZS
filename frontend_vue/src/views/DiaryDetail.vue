@@ -20,6 +20,7 @@ import dayjs from 'dayjs'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import { getMediaUrl, getPreviewUrl, isVideo } from '@/utils/media'
+import { diaryQuoteAt } from '@/utils/diaryQuotes'
 import MediaImage from '@/components/MediaImage.vue'
 import diaryService, { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
 import { invalidateCache } from '@/api/cache'
@@ -52,6 +53,13 @@ const previewPhoto = computed(() =>
 const totalCommentCount = computed(() =>
   comments.value.reduce((sum, comment) => sum + 1 + (comment.replies?.length ?? 0), 0)
 )
+
+/* ───────── 日记题记：每篇一句（互不相同），每 6 小时整体轮换 ───────── */
+const quoteText = ref('')
+let quoteTimer: ReturnType<typeof setInterval> | null = null
+const refreshQuote = () => {
+  if (diary.value) quoteText.value = diaryQuoteAt(diary.value.id)
+}
 
 /* ───────── 预览大图：预览档 + 模糊占位 + 相邻预加载 + 放大按需高分 ───────── */
 
@@ -151,6 +159,7 @@ const loadDiary = async () => {
   try {
     const response = await diaryService.getDiary(diaryId.value)
     diary.value = response.diary
+    quoteText.value = diaryQuoteAt(response.diary.id)
     comments.value = response.diary.comments || []
   } catch (error) {
     console.error('Load diary detail error:', error)
@@ -305,11 +314,14 @@ onMounted(() => {
   loadDiary()
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('resize', updatePreviewBox)
+  // 每分钟看一眼：跨过时间槽后题记自动换一句（当前时间槽变 → diaryQuoteAt 返回新句）
+  quoteTimer = setInterval(refreshQuote, 60_000)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('resize', updatePreviewBox)
+  if (quoteTimer) clearInterval(quoteTimer)
 })
 </script>
 
@@ -375,7 +387,11 @@ onUnmounted(() => {
           <span v-if="diary.created_by_details">· {{ diary.created_by_details.username }}</span>
           <span v-if="diary.word_count">· {{ diary.word_count }} 字</span>
         </div>
-        <p class="cinematic-quote">“有些时刻不必盛大，只要被认真记得，就会一直发光。”</p>
+        <p class="cinematic-quote">
+          <Transition name="quote-swap" mode="out-in">
+            <span :key="quoteText">“{{ quoteText }}”</span>
+          </Transition>
+        </p>
       </header>
 
       <section class="content-section">
@@ -647,6 +663,17 @@ onUnmounted(() => {
 .cinematic-quote {
   max-width: var(--container-reading);
   margin: var(--space-4) 0 0;
+}
+
+/* 题记轮换时的轻淡入淡出 */
+.quote-swap-enter-active,
+.quote-swap-leave-active {
+  transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out);
+}
+.quote-swap-enter-from,
+.quote-swap-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
 }
 
 .pinned {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { Edit, Heart, Pin, Plus, Search, Trash2 } from 'lucide-vue-next'
 import dayjs from 'dayjs'
@@ -8,6 +8,7 @@ import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
 import { getMediaUrl, isVideo } from '@/utils/media'
+import { diaryBlankQuoteAt } from '@/utils/diaryQuotes'
 import { centerOf, emitFx } from '@/utils/fxBus'
 import { playHeart } from '@/utils/sound'
 import { MOOD_EMOJIS, MOOD_LABELS, type Diary, type Mood } from '@/types'
@@ -122,7 +123,23 @@ const stopCardNavigation = (event: Event) => {
 const stripMarkdown = (content: string, maxLength = 110) =>
   content.replace(/[#*`_[\]]/g, '').substring(0, maxLength)
 
-onMounted(refreshData)
+/** 空正文的留白句：按日记 id 分配（每篇不同），每 6 小时随题记一起轮换 */
+const quoteTick = ref(0)
+let quoteTickTimer: ReturnType<typeof setInterval> | null = null
+const blankLineFor = (diary: Diary) => {
+  void quoteTick.value
+  return diaryBlankQuoteAt(diary.id)
+}
+
+onMounted(() => {
+  refreshData()
+  quoteTickTimer = setInterval(() => {
+    quoteTick.value += 1
+  }, 60_000)
+})
+onUnmounted(() => {
+  if (quoteTickTimer) clearInterval(quoteTickTimer)
+})
 watch(isFavoritesView, refreshData)
 watch(
   () => route.query.mood,
@@ -258,7 +275,7 @@ watch(
             </div>
           </div>
 
-          <p class="content-preview">{{ stripMarkdown(diary.content) || '这一幕还没写完，但光已经很好。' }}</p>
+          <p class="content-preview">{{ stripMarkdown(diary.content) || blankLineFor(diary) }}</p>
 
           <div class="card-footer">
             <span class="tag">{{ diary.category || '生活' }}</span>
