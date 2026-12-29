@@ -19,7 +19,7 @@ import {
 import dayjs from 'dayjs'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
-import { getMediaUrl, getPreviewUrl, isVideo } from '@/utils/media'
+import { getMediaUrl, getMidThumbUrl, getPreviewUrl, isVideo } from '@/utils/media'
 import { diaryQuoteAt } from '@/utils/diaryQuotes'
 import MediaImage from '@/components/MediaImage.vue'
 import diaryService, { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
@@ -417,7 +417,8 @@ onUnmounted(() => {
             />
             <MediaImage
               v-else
-              :src="getMediaUrl(photo, 'thumbnail')"
+              :src="getMidThumbUrl(photo) || getMediaUrl(photo, 'thumbnail')"
+              :fallback-src="getMediaUrl(photo, 'thumbnail')"
               :alt="photo.original_name"
               fallback-text="图片暂时无法显示"
               class="photo-image"

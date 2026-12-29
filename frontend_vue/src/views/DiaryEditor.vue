@@ -7,7 +7,7 @@ import { useDiaries } from '@/composables/useDiaries'
 import { useUiStore } from '@/stores/ui'
 import diaryService from '@/api/diary'
 import photoService from '@/api/photo'
-import { getMediaUrl, isVideo } from '@/utils/media'
+import { getMediaUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
 import { MOOD_EMOJIS, MOOD_LABELS, type CreateDiaryRequest, type Diary, type Mood, type Photo } from '@/types'
 
 const router = useRouter()
@@ -460,7 +460,7 @@ onUnmounted(endPhotoPress)
             @contextmenu.prevent
           >
             <video v-if="isVideo(photo)" :src="getMediaUrl(photo, 'thumbnail')" class="attached-image" muted preload="metadata" draggable="false" @dragstart.prevent />
-            <img v-else :src="getMediaUrl(photo, 'thumbnail')" :alt="photo.original_name" class="attached-image" loading="lazy" decoding="async" draggable="false" @dragstart.prevent />
+            <img v-else :src="getSmallThumbUrl(photo) || getMediaUrl(photo, 'thumbnail')" :alt="photo.original_name" class="attached-image" loading="lazy" decoding="async" draggable="false" @dragstart.prevent />
             <div v-if="isSelectMode" class="select-overlay">
               <span class="select-check">{{ selectedPhotoIds.has(photo.id) ? '✓' : '' }}</span>
             </div>

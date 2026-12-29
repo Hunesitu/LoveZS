@@ -79,6 +79,21 @@ export const getSmallThumbUrl = (media?: MediaLike | null) => {
 }
 
 /**
+ * 网格缩略图中档（640px 宽，约 34KB/张，`/media/thumbs-mid/`）。
+ * 日记详情页照片网格每格 283px（2x 屏需要 566px）、编辑页 113px：
+ * 标准 thumbnail(960px) 过配 3.4–8.5 倍，thumbs-small(200px) 又不够清晰 → 640 兼顾清晰与带宽。
+ * 缺失时返回空串，调用方回退 thumbnail。
+ */
+export const getMidThumbUrl = (media?: MediaLike | null) => {
+  if (!media || isVideo(media)) return ''
+  const t = media.thumbnail_url || ''
+  if (media.compressed_url && t.startsWith('/media/thumbnails/')) {
+    return resolveMediaUrl(t.replace('/media/thumbnails/', '/media/thumbs-mid/'))
+  }
+  return ''
+}
+
+/**
  * 预览档（1600px WebP q80，约 164KB，`/media/previews/<base>.webp`）—— 日记详情点开大图用。
  * 原来直接用原图（平均 2.8MB、最大 10MB），服务器出口 ~450KB/s 要 6–15 秒。
  * 有 preview_url 字段就用它；后端还没输出该字段时按 compressed_url 同 basename 推导。

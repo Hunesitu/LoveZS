@@ -9,6 +9,7 @@ Outputs (atomic writes, 0755 dirs, 0644 files):
     <media_root>/compressed/<base>.webp     max 3840x3840, quality=90, method=4
     <media_root>/previews/<base>.webp       max 1600x1600, quality=80, method=4
     <media_root>/thumbnails/<base>.webp     max 960x960,   quality=82, method=4
+    <media_root>/thumbs-mid/<base>.webp     max 640x640,   quality=78, method=4
     <media_root>/thumbs-small/<base>.webp   width 200,     quality=72, method=4
 """
 
@@ -37,6 +38,10 @@ PREVIEW_QUALITY = 80
 
 THUMBNAIL_MAX_SIZE = (960, 960)
 THUMBNAIL_QUALITY = 82
+
+# 日记详情/编辑页照片网格用的中档缩略图（显示 113–283px，960 过配 3–8 倍）
+MID_THUMB_MAX_SIZE = (640, 640)
+MID_THUMB_QUALITY = 78
 
 SMALL_THUMB_WIDTH = 200
 SMALL_THUMB_QUALITY = 72
@@ -158,6 +163,11 @@ def generate_derivatives(media_root: str, filename: str) -> None:
             os.path.join(real_root, "thumbnails"),
             _resize_box(prepared, THUMBNAIL_MAX_SIZE),
             THUMBNAIL_QUALITY,
+        ),
+        (
+            os.path.join(real_root, "thumbs-mid"),
+            _resize_box(prepared, MID_THUMB_MAX_SIZE),
+            MID_THUMB_QUALITY,
         ),
         (
             os.path.join(real_root, "thumbs-small"),
