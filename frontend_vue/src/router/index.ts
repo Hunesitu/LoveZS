@@ -118,4 +118,33 @@ router.beforeEach((to, from, next) => {
   next()
 })
 
+/** 浏览器空闲时逐个预取其余页面脚本，避免点击菜单时才下载 chunk */
+const PREFETCH_LOADERS = [
+  () => import('@/views/Diaries.vue'),
+  () => import('@/views/DiaryDetail.vue'),
+  () => import('@/views/DiaryEditor.vue'),
+  () => import('@/views/Countdowns.vue'),
+  () => import('@/views/Games.vue'),
+  () => import('@/views/Notifications.vue'),
+  () => import('@/views/Settings.vue'),
+]
+let prefetchStarted = false
+export const prefetchRouteChunks = () => {
+  if (prefetchStarted) return
+  prefetchStarted = true
+  const schedule = (cb: () => void) => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => cb(), { timeout: 3000 })
+    } else {
+      setTimeout(cb, 800)
+    }
+  }
+  const step = (queue: (() => Promise<unknown>)[]) => {
+    const load = queue[0]
+    if (!load) return
+    load().catch(() => {}).then(() => schedule(() => step(queue.slice(1))))
+  }
+  schedule(() => step(PREFETCH_LOADERS))
+}
+
 export default router

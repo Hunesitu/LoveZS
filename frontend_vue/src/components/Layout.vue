@@ -21,6 +21,7 @@ import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notification'
 import { logout } from '@/api/auth'
+import { prefetchRouteChunks } from '@/router'
 
 const route = useRoute()
 const router = useRouter()
@@ -44,6 +45,7 @@ const isDark = computed(() => uiStore.resolvedTheme === 'dark')
 const themeActionLabel = computed(() => (isDark.value ? '切换到浅色模式' : '切换到深色模式'))
 const isMobile = ref(window.innerWidth < 768)
 const showUserMenu = ref(false)
+let prefetchTimer = 0
 
 const checkMobile = () => {
   isMobile.value = window.innerWidth < 768
@@ -56,10 +58,14 @@ onMounted(() => {
   if (userStore.isAuthenticated) {
     notificationStore.fetchNotifications()
   }
+
+  // 首屏资源先下载，3s 后再在浏览器空闲时逐个预取其他页面脚本
+  prefetchTimer = window.setTimeout(prefetchRouteChunks, 3000)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', checkMobile)
+  window.clearTimeout(prefetchTimer)
 })
 
 const navigate = (path: string) => {
