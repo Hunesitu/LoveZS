@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, Heart, RotateCw, Shuffle, Sparkles, X } from
 import dayjs from 'dayjs'
 import { getAllPhotosCached } from '@/api/photo'
 import { getDiaries } from '@/api/diary'
-import { getMediaUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
+import { getMediaUrl, getPreviewUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
 import { centerOf, emitFx } from '@/utils/fxBus'
 import { playCelebrate, playFlip, playHeart, playTap } from '@/utils/sound'
 import { useUiStore } from '@/stores/ui'
@@ -187,6 +187,8 @@ watch(
 const thumbOf = (p: Photo) => getMediaUrl(p, 'thumbnail')
 const wallThumbOf = (p: Photo) => getSmallThumbUrl(p) || thumbOf(p)
 const displayOf = (p: Photo) => getMediaUrl(p, 'display')
+/** 灯箱舞台最大 580px 宽，用 1600px 预览档（均值约 165KB）即可，不必拉 3840px 的 display 档（均值约 800KB） */
+const lightboxOf = (p: Photo) => getPreviewUrl(p) || displayOf(p)
 const shootDate = (p: Photo): string => {
   const name = p.original_name || ''
   const m = name.match(/(20\d{2})[-_]?(\d{2})[-_]?(\d{2})/)
@@ -444,11 +446,32 @@ const cellStyle = (m: MosaicCell, i: number) => {
   return style
 }
 
+/** 预加载相邻照片的灯箱图，左右切换免等待（只保留最近 6 张） */
+const preloadCache = new Map<number, HTMLImageElement>()
+const preloadPhoto = (p?: Photo) => {
+  if (!p || isVideo(p) || preloadCache.has(p.id)) return
+  const img = new Image()
+  img.src = lightboxOf(p)
+  preloadCache.set(p.id, img)
+  if (preloadCache.size > 6) {
+    const oldest = preloadCache.keys().next().value
+    if (oldest !== undefined) preloadCache.delete(oldest)
+  }
+}
+const preloadNeighbors = (p: Photo) => {
+  const list = sortedPhotos.value
+  const idx = list.findIndex((x) => x.id === p.id)
+  if (idx === -1 || list.length < 2) return
+  preloadPhoto(list[(idx - 1 + list.length) % list.length])
+  preloadPhoto(list[(idx + 1) % list.length])
+}
+
 watch(active, (val) => {
   lightboxLoaded.value = false
   if (val) {
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
+    preloadNeighbors(val)
   } else {
     document.removeEventListener('keydown', onKey)
     document.body.style.overflow = ''
@@ -690,7 +713,7 @@ onUnmounted(() => {
                 <img
                   class="pw-lb-full"
                   :class="{ 'is-ready': lightboxLoaded }"
-                  :src="displayOf(active)"
+                  :src="lightboxOf(active)"
                   :alt="titleOf(active)"
                   decoding="async"
                   fetchpriority="high"
