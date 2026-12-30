@@ -13,6 +13,9 @@ interface Props {
   fade?: boolean
   /** 立即加载并提高优先级（用于首屏主图） */
   eager?: boolean
+  /** 响应式候选（w 描述符），与 sizes 配合使用；回退到 fallbackSrc 时忽略 */
+  srcset?: string
+  sizes?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -22,6 +25,8 @@ const props = withDefaults(defineProps<Props>(), {
   fallbackSrc: '',
   fade: true,
   eager: false,
+  srcset: '',
+  sizes: '',
 })
 
 const failed = ref(false)
@@ -73,6 +78,8 @@ onMounted(() => {
     v-else
     ref="imgEl"
     :src="currentSrc"
+    :srcset="usedFallback ? undefined : srcset || undefined"
+    :sizes="usedFallback ? undefined : sizes || undefined"
     :alt="alt"
     class="media-img"
     :class="{ 'mi-fade': fade, 'is-loaded': loaded }"

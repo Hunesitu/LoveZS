@@ -17,9 +17,9 @@ interface PhotosResult {
   photos: Photo[]
 }
 
-export const getPhotos = async (): Promise<{ photos: Photo[] }> => {
+export const getPhotos = async (): Promise<{ photos: Photo[]; count: number }> => {
   const response = await api.get<DjangoPaginatedResponse<PhotosResult>>('/photos/')
-  return response.data.results || { photos: [] }
+  return { photos: response.data.results?.photos ?? [], count: response.data.count ?? 0 }
 }
 
 /**

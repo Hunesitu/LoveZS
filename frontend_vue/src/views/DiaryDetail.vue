@@ -19,7 +19,7 @@ import {
 import dayjs from 'dayjs'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
-import { getMediaUrl, getMidThumbUrl, getPreviewUrl, isVideo } from '@/utils/media'
+import { getGridThumbUrl, getMediaUrl, getMidThumbUrl, getPreviewUrl, isVideo } from '@/utils/media'
 import { diaryQuoteAt } from '@/utils/diaryQuotes'
 import MediaImage from '@/components/MediaImage.vue'
 import diaryService, { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
@@ -146,6 +146,14 @@ const zoomIn = () => {
 
 const zoomOut = () => {
   scale.value = Math.max(scale.value - 0.25, minScale)
+}
+
+/** 照片网格响应式候选：DPR1（格子 283px）用 320w，2x 屏用 640w */
+const gridSrcset = (p: Photo): string | undefined => {
+  const grid = getGridThumbUrl(p)
+  const mid = getMidThumbUrl(p)
+  if (!grid || !mid) return undefined
+  return `${grid} 320w, ${mid} 640w`
 }
 
 const loadDiary = async () => {
@@ -417,8 +425,10 @@ onUnmounted(() => {
             />
             <MediaImage
               v-else
-              :src="getMidThumbUrl(photo) || getMediaUrl(photo, 'thumbnail')"
-              :fallback-src="getMediaUrl(photo, 'thumbnail')"
+              :src="getGridThumbUrl(photo) || getMidThumbUrl(photo) || getMediaUrl(photo, 'thumbnail')"
+              :srcset="gridSrcset(photo)"
+              sizes="(max-width: 767px) 40vw, 283px"
+              :fallback-src="getMidThumbUrl(photo) || getMediaUrl(photo, 'thumbnail')"
               :alt="photo.original_name"
               fallback-text="图片暂时无法显示"
               class="photo-image"

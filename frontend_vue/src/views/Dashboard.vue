@@ -12,7 +12,6 @@ import 'dayjs/locale/zh-cn'
 import { useDiaries } from '@/composables/useDiaries'
 import { useCountdowns } from '@/composables/useCountdowns'
 import { useUiStore } from '@/stores/ui'
-import { api } from '@/api/client'
 import { getPhotos } from '@/api/photo'
 import { getMediaUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
 import { createCenturyMilestone } from '@/utils/milestones'
@@ -300,6 +299,14 @@ const heroMedia = computed<Photo | null>(() => {
 })
 const heroSrc = computed(() => getMediaUrl(heroMedia.value, 'display'))
 const heroIsVideo = computed(() => (heroMedia.value ? isVideo(heroMedia.value) : false))
+/** hero 主格 609px 宽：DPR1 用 960 缩略图（约 66KB），2x 屏才用 1280 display（约 141KB） */
+const heroSrcset = computed(() => {
+  if (!heroMedia.value || heroIsVideo.value) return undefined
+  const thumb = getMediaUrl(heroMedia.value, 'thumbnail')
+  const display = heroSrc.value
+  if (!thumb || !display || thumb === display) return undefined
+  return `${thumb} 960w, ${display} 1280w`
+})
 
 const recentPhotos = computed(() =>
   [...photos.value]
@@ -331,8 +338,7 @@ const loadPhotos = async () => {
   try {
     const result = await getPhotos()
     photos.value = result.photos || []
-    const meta = await api.get<{ count?: number }>('/photos/', { params: { page_size: 1 } })
-    photoCount.value = meta.data?.count ?? photos.value.length
+    photoCount.value = result.count || photos.value.length
   } catch (error) {
     console.error('Error loading photos:', error)
   }
@@ -410,7 +416,14 @@ onMounted(async () => {
       <!-- 主格：恋爱天数（外层不做链接，避免 a 套 a） -->
       <section v-tilt="3" class="pd-cell pd-hero">
         <div class="bg ph">
-          <img v-if="heroSrc && !heroIsVideo" :src="heroSrc" alt="最近回忆" fetchpriority="high" />
+          <img
+            v-if="heroSrc && !heroIsVideo"
+            :src="heroSrc"
+            :srcset="heroSrcset"
+            sizes="(max-width: 767px) 84vw, 42vw"
+            alt="最近回忆"
+            fetchpriority="high"
+          />
           <video v-else-if="heroSrc" :src="heroSrc" muted loop playsinline autoplay></video>
         </div>
         <div class="ov">

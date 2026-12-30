@@ -11,6 +11,9 @@ Outputs (atomic writes, 0755 dirs, 0644 files):
     <media_root>/thumbnails/<base>.webp     max 960x960,   quality=82, method=4
     <media_root>/thumbs-mid/<base>.webp     max 640x640,   quality=78, method=4
     <media_root>/thumbs-small/<base>.webp   width 200,     quality=72, method=4
+    <media_root>/thumbs-tiny/<base>.webp    width 96,     quality=72, method=4
+    <media_root>/thumbs-card/<base>.webp    width 640,     quality=78, method=4
+    <media_root>/thumbs-grid/<base>.webp    width 320,     quality=76, method=4
 """
 
 import os
@@ -45,6 +48,18 @@ MID_THUMB_QUALITY = 78
 
 SMALL_THUMB_WIDTH = 200
 SMALL_THUMB_QUALITY = 72
+
+# 照片墙爱心格子（实际 17–46px，DPR2 也才 92px）：128px 宽，200px 过配 2–4 倍
+TINY_THUMB_WIDTH = 96
+TINY_THUMB_QUALITY = 72
+
+# 日记列表封面（635px 宽）：按宽度统一 640px，解决 box 缩放的竖图只有 360px 宽的问题
+CARD_THUMB_WIDTH = 640
+CARD_THUMB_QUALITY = 78
+
+# 日记详情照片网格（DPR1 格子 283px）：按宽度统一 320px
+GRID_THUMB_WIDTH = 320
+GRID_THUMB_QUALITY = 76
 
 WEBP_METHOD = 4
 DIR_MODE = 0o755
@@ -173,6 +188,21 @@ def generate_derivatives(media_root: str, filename: str) -> None:
             os.path.join(real_root, "thumbs-small"),
             _resize_width(prepared, SMALL_THUMB_WIDTH),
             SMALL_THUMB_QUALITY,
+        ),
+        (
+            os.path.join(real_root, "thumbs-tiny"),
+            _resize_width(prepared, TINY_THUMB_WIDTH),
+            TINY_THUMB_QUALITY,
+        ),
+        (
+            os.path.join(real_root, "thumbs-card"),
+            _resize_width(prepared, CARD_THUMB_WIDTH),
+            CARD_THUMB_QUALITY,
+        ),
+        (
+            os.path.join(real_root, "thumbs-grid"),
+            _resize_width(prepared, GRID_THUMB_WIDTH),
+            GRID_THUMB_QUALITY,
         ),
     ]
 

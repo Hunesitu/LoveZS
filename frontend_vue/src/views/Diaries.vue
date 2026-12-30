@@ -7,7 +7,7 @@ import { useDiaries } from '@/composables/useDiaries'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import { favoriteDiary, pinDiary, unfavoriteDiary, unpinDiary } from '@/api/diary'
-import { getMediaUrl, isVideo } from '@/utils/media'
+import { getCardThumbUrl, getMediaUrl, isVideo } from '@/utils/media'
 import { diaryBlankQuoteAt } from '@/utils/diaryQuotes'
 import { centerOf, emitFx } from '@/utils/fxBus'
 import { playHeart } from '@/utils/sound'
@@ -35,6 +35,16 @@ const moodOptions = Object.entries(MOOD_LABELS).map(([value, label]) => ({
 
 const getFirstMedia = (diary: Diary) =>
   diary.cover_media || diary.attached_photos?.find(p => !isVideo(p)) || diary.attached_photos?.[0] || null
+
+/** 封面响应式候选：DPR1（卡片 635px）用 640px 宽 card 档，2x 屏用 960px thumbnail */
+const coverSrcset = (diary: Diary): string | undefined => {
+  const media = getFirstMedia(diary)
+  if (!media) return undefined
+  const card = getCardThumbUrl(media)
+  const thumb = getMediaUrl(media, 'thumbnail')
+  if (!card || !thumb) return undefined
+  return `${card} 640w, ${thumb} 960w`
+}
 
 const filteredDiaries = computed(() => {
   return diaries.value.filter(diary => {
@@ -206,7 +216,9 @@ watch(
             />
             <img
               v-else
-              :src="getMediaUrl(getFirstMedia(diary), 'thumbnail')"
+              :src="getCardThumbUrl(getFirstMedia(diary)) || getMediaUrl(getFirstMedia(diary), 'thumbnail')"
+              :srcset="coverSrcset(diary)"
+              sizes="(max-width: 767px) calc(100vw - 34px), calc(50vw - 80px)"
               :alt="getFirstMedia(diary)!.original_name"
               class="cover-image"
               loading="lazy"

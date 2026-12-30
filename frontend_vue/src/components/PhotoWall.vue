@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, Heart, RotateCw, Shuffle, Sparkles, X } from
 import dayjs from 'dayjs'
 import { getAllPhotosCached } from '@/api/photo'
 import { getDiaries } from '@/api/diary'
-import { getMediaUrl, getPreviewUrl, getSmallThumbUrl, isVideo } from '@/utils/media'
+import { getMediaUrl, getPreviewUrl, getSmallThumbUrl, getTinyThumbUrl, isVideo } from '@/utils/media'
 import { centerOf, emitFx } from '@/utils/fxBus'
 import { playCelebrate, playFlip, playHeart, playTap } from '@/utils/sound'
 import { useUiStore } from '@/stores/ui'
@@ -185,7 +185,8 @@ watch(
 )
 
 const thumbOf = (p: Photo) => getMediaUrl(p, 'thumbnail')
-const wallThumbOf = (p: Photo) => getSmallThumbUrl(p) || thumbOf(p)
+const wallThumbOf = (p: Photo) => getTinyThumbUrl(p) || getSmallThumbUrl(p) || thumbOf(p)
+const wallFallbackOf = (p: Photo) => getSmallThumbUrl(p) || thumbOf(p)
 const displayOf = (p: Photo) => getMediaUrl(p, 'display')
 /** 灯箱舞台最大 580px 宽，用 1600px 预览档（均值约 165KB）即可，不必拉 3840px 的 display 档（均值约 800KB） */
 const lightboxOf = (p: Photo) => getPreviewUrl(p) || displayOf(p)
@@ -646,7 +647,7 @@ onUnmounted(() => {
       >
         <MediaImage
           :src="wallThumbOf(m.photo)"
-          :fallback-src="thumbOf(m.photo)"
+          :fallback-src="wallFallbackOf(m.photo)"
           :alt="titleOf(m.photo)"
         />
       </button>

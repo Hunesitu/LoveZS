@@ -109,6 +109,29 @@ export const getPreviewUrl = (media?: MediaLike | null) => {
   return ''
 }
 
+/** 由 thumbnail_url 推导同名的另一档派生图目录（如 thumbs-tiny） */
+const deriveThumbVariant = (media: MediaLike | null | undefined, dir: string) => {
+  if (!media || isVideo(media)) return ''
+  const t = media.thumbnail_url || ''
+  if (media.compressed_url && t.startsWith('/media/thumbnails/')) {
+    return resolveMediaUrl(t.replace('/media/thumbnails/', `/media/${dir}/`))
+  }
+  return ''
+}
+
+/**
+ * 照片墙爱心格子专用小微缩略图（128px 宽，约 3.4KB/张，`/media/thumbs-tiny/`）。
+ * 格子实际只有 17–46px（DPR2 也才 92px），thumbs-small(200px) 仍过配 2–4 倍（148 格约 1MB）。
+ * 缺失时返回空串，调用方回退 thumbs-small → thumbnail。
+ */
+export const getTinyThumbUrl = (media?: MediaLike | null) => deriveThumbVariant(media, 'thumbs-tiny')
+
+/** 日记列表封面（635px 宽、DPR1 需要 635px）：640px 宽档，`/media/thumbs-card/`。缺失回退 thumbnail */
+export const getCardThumbUrl = (media?: MediaLike | null) => deriveThumbVariant(media, 'thumbs-card')
+
+/** 日记详情照片网格（DPR1 格子 283px）：320px 宽档，`/media/thumbs-grid/`。缺失回退 thumbs-mid */
+export const getGridThumbUrl = (media?: MediaLike | null) => deriveThumbVariant(media, 'thumbs-grid')
+
 export const getMediaUrl = (media?: MediaLike | null, variant: MediaVariant = 'display') => {
   if (!media) {
     return ''
